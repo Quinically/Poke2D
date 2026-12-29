@@ -1,5 +1,5 @@
 extends Node2D
-## Professor's lab interior (entered through the house door at tile (8,7)
+## Professor's lab and Aurea Gym (entered through the house door at tile (8,7)
 ## in the overworld). Same free pixel movement as the overworld (analog
 ## direction, axis-separated collision, identical walk/run speeds); stepping
 ## on the door mat (bottom centre) exits back to the town doorstep.
@@ -10,9 +10,24 @@ const ROWS := 11
 const ORIGIN := Vector2(400, 150)  # room is centred in the 1280x720 viewport
 const SPAWN := Vector2i(7, 9)
 const DOOR_TILE := Vector2i(7, 10)
-const ASSISTANT_TILE := Vector2i(9, 4)
+const FERN_TILE := Vector2i(9, 4)
+const LAB_DOORSTEP := Vector2i(8, 8)
+const FERN_NAME := "Leader Fern"
+const GYM_TEAM := [
+	{"name": "Zigzagoon", "species": "Zigzagoon", "ability": "Pickup", "moves": ["Tackle", "Tail Whip"], "nature": "Serious", "evs": {}, "level": 8},
+	{"name": "Seedot", "species": "Seedot", "ability": "Early Bird", "moves": ["Tackle", "Absorb"], "nature": "Serious", "evs": {}, "level": 9},
+]
 const WALK_SPEED := 100.0  # mirrors overworld free movement
 const RUN_SPEED := 175.0
+const GYM_GREEN := Color(0.16, 0.32, 0.24)
+const GYM_GOLD := Color(0.89, 0.73, 0.39)
+const GYM_PARCHMENT := Color(1.0, 0.96, 0.84)
+const BLOCKED_RECTS := [Rect2i(2, 2, 4, 1), Rect2i(11, 1, 3, 1), Rect2i(11, 5, 2, 1)]
+const INTERACTABLES := {
+	Vector2i(2, 2): ["Research notes: mostly about tall grass. Again."],
+	Vector2i(12, 1): ["Books on Pokémon ecology. One is upside down."],
+	Vector2i(1, 3): ["A potted plant. It thrives on neglect."],
+}
 
 var tex: Dictionary = {}
 var player_tile := SPAWN
@@ -27,15 +42,11 @@ var dialogue_lines: Array = []
 var dialogue_index := 0
 var dialogue_panel: PanelContainer
 var dialogue_label: Label
+var dialogue_actions: HBoxContainer
+var challenge_button: Button
+var dialogue_finished := Callable()
 var exiting := false
-
-const BLOCKED_RECTS := [Rect2i(2, 2, 4, 1), Rect2i(11, 1, 3, 1), Rect2i(11, 5, 2, 1)]
-const INTERACTABLES := {
-	Vector2i(5, 2): ["PC: No signal yet. (Storage comes later.)"],
-	Vector2i(3, 2): ["Research notes: mostly about tall grass. Again."],
-	Vector2i(12, 1): ["Books on Pokémon ecology. One is upside down."],
-	Vector2i(1, 3): ["A potted plant. It thrives on neglect."],
-}
+var terminal_open := false
 
 
 func _ready() -> void:
@@ -57,7 +68,7 @@ func _tile_to_feet(t: Vector2i) -> Vector2:
 func _is_walkable(t: Vector2i) -> bool:
 	if t.x < 0 or t.y < 0 or t.x >= COLS or t.y >= ROWS:
 		return false
-	if t == ASSISTANT_TILE or t == Vector2i(1, 3):
+	if t == FERN_TILE or t == Vector2i(1, 3):
 		return false
 	for r in BLOCKED_RECTS:
 		if r.has_point(t):
@@ -87,16 +98,51 @@ func _build_dialogue_ui() -> void:
 	dialogue_panel.add_theme_stylebox_override("panel", s)
 	dialogue_panel.visible = false
 	layer.add_child(dialogue_panel)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 4)
+	dialogue_panel.add_child(content)
 	dialogue_label = Label.new()
 	dialogue_label.add_theme_font_size_override("font_size", 24)
 	dialogue_label.add_theme_color_override("font_color", Color(0.12, 0.12, 0.16))
 	dialogue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dialogue_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	dialogue_panel.add_child(dialogue_label)
+	dialogue_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(dialogue_label)
+	dialogue_actions = HBoxContainer.new()
+	dialogue_actions.alignment = BoxContainer.ALIGNMENT_END
+	dialogue_actions.add_theme_constant_override("separation", 12)
+	content.add_child(dialogue_actions)
+	challenge_button = _add_dialogue_action("Challenge", _start_gym_battle)
+	_add_dialogue_action("Not now", _close_challenge)
+	dialogue_actions.hide()
 
 
-func _show_dialogue(lines: Array) -> void:
+func _add_dialogue_action(caption: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size = Vector2(178, 44)
+	button.add_theme_font_size_override("font_size", 21)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = GYM_GREEN
+	fill.set_corner_radius_all(6)
+	button.add_theme_stylebox_override("normal", fill)
+	var hover := fill.duplicate() as StyleBoxFlat
+	hover.bg_color = GYM_GREEN.lightened(0.15)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", hover)
+	var focus := fill.duplicate() as StyleBoxFlat
+	focus.draw_center = false
+	focus.border_color = GYM_GOLD
+	focus.set_border_width_all(3)
+	button.add_theme_stylebox_override("focus", focus)
+	button.pressed.connect(action)
+	dialogue_actions.add_child(button)
+	return button
+
+
+func _show_dialogue(lines: Array, on_finished := Callable()) -> void:
 	dialogue_lines = lines
+	dialogue_finished = on_finished
 	dialogue_index = 0
 	dialogue_open = true
 	dialogue_panel.visible = true
@@ -109,6 +155,10 @@ func _advance_dialogue() -> void:
 	if dialogue_index >= dialogue_lines.size():
 		dialogue_open = false
 		dialogue_panel.visible = false
+		var on_finished := dialogue_finished
+		dialogue_finished = Callable()
+		if on_finished.is_valid():
+			on_finished.call()
 	else:
 		dialogue_label.text = String(dialogue_lines[dialogue_index])
 
@@ -122,7 +172,9 @@ func _interact_pressed() -> bool:
 
 
 func _physics_process(delta: float) -> void:
-	if exiting:
+	if exiting or terminal_open:
+		return
+	if dialogue_actions.visible:
 		return
 	if dialogue_open:
 		if _interact_pressed():
@@ -147,6 +199,22 @@ func _physics_process(delta: float) -> void:
 	moving = false
 	if wish.length() > 0.0:
 		_free_step(wish.normalized(), delta)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not dialogue_actions.visible or not event.is_pressed() or event.is_echo():
+		return
+	var key := event as InputEventKey
+	match key.keycode:
+		KEY_ESCAPE:
+			_close_challenge()
+		KEY_E, KEY_Z:
+			var selected := get_viewport().gui_get_focus_owner() as Button
+			if selected and selected.get_parent() == dialogue_actions:
+				selected.pressed.emit()
+		_:
+			return
+	get_viewport().set_input_as_handled()
 
 
 func _free_step(wish: Vector2, delta: float) -> void:
@@ -174,6 +242,7 @@ func _free_step(wish: Vector2, delta: float) -> void:
 
 func _exit_after_delay() -> void:
 	await get_tree().create_timer(0.25).timeout
+	GameState.return_tile = LAB_DOORSTEP
 	get_tree().change_scene_to_file("res://overworld/overworld.tscn")
 
 
@@ -206,13 +275,77 @@ func _collides(pos: Vector2) -> bool:
 
 func _interact() -> void:
 	var target := player_tile + facing_dir
-	if target == ASSISTANT_TILE:
-		_show_dialogue([
-			"Professor's out front most mornings.",
-			"Mind the tall grass east of town — for research. Obviously.",
-		])
+	if target in [Vector2i(3, 2), Vector2i(4, 2), Vector2i(5, 2)]:
+		terminal_open = true
+		var panel := preload("res://overworld/party_panel.gd").new()
+		add_child(panel)
+		panel.tree_exited.connect(func() -> void: terminal_open = false)
+	elif target == FERN_TILE:
+		_talk_to_fern()
 	elif INTERACTABLES.has(target):
 		_show_dialogue(INTERACTABLES[target])
+
+
+func _gym_open() -> bool:
+	return GameState.quest_stage == 3 and GameState.defeated_trainers.has("lia_route1")
+
+
+func _talk_to_fern() -> void:
+	if GameState.quest_stage != 3:
+		_show_dialogue(["I'm Fern, the lab assistant and Aurea's Gym Leader. Finish Professor Hawthorne's catching assignment to get started."])
+		return
+	if not _gym_open():
+		_show_dialogue(["The Gym challenge opens when you beat Picnicker Lia. Look for her on Route 1, south of town."])
+		return
+	if not GameState.has_usable_party():
+		_show_dialogue(["Bring a Pokémon that can battle. You can rest at home or use the lab PC to change your party."])
+		return
+	if not GameState.dynamax_unlocked:
+		GameState.dynamax_unlocked = true
+		GameState.return_tile = LAB_DOORSTEP
+		GameState.autosave()
+		_show_dialogue([
+			"You earned a shot at the Grove Badge. Take this Dynamax Band for the challenge!",
+			"Use the Dynamax toggle in battle to power up one Pokémon for up to three turns. You get one use per battle.",
+		], _offer_challenge)
+		return
+	_offer_challenge()
+
+
+func _offer_challenge() -> void:
+	dialogue_open = true
+	dialogue_label.text = (
+		"Leader Fern: You earned the Grove Badge. Ready for a rematch for ₽300?"
+		if GameState.has_first_badge else
+		"Leader Fern: Battle my two Pokémon for the Grove Badge and ₽900?"
+	)
+	dialogue_actions.show()
+	dialogue_panel.show()
+	challenge_button.grab_focus()
+
+
+func _close_challenge() -> void:
+	dialogue_open = false
+	dialogue_actions.hide()
+	dialogue_panel.hide()
+	_interact_pressed()
+
+
+func _start_gym_battle() -> void:
+	_close_challenge()
+	if not _gym_open() or not GameState.has_usable_party():
+		_talk_to_fern()
+		return
+	GameState.return_tile = LAB_DOORSTEP
+	GameState.pending_trainer = {
+		"id": "aurea_gym",
+		"name": FERN_NAME,
+		"team": GYM_TEAM.duplicate(true),
+		"reward": 300 if GameState.has_first_badge else 900,
+		"gym": true,
+	}
+	exiting = true
+	get_tree().change_scene_to_file("res://battle/battle.tscn")
 
 
 func _process(delta: float) -> void:
@@ -229,11 +362,7 @@ func _draw() -> void:
 	for y in range(ROWS):
 		for x in range(COLS):
 			draw_texture_rect(tex["wood_floor"], Rect2(ORIGIN.x + x * TILE, ORIGIN.y + y * TILE, TILE, TILE), false)
-	# rug (centre)
-	var rug := Rect2(ORIGIN.x + 5 * TILE, ORIGIN.y + 5 * TILE, 5 * TILE, 3 * TILE)
-	draw_rect(rug, Color(0.62, 0.24, 0.24))
-	draw_rect(rug.grow(-4), Color(0.72, 0.32, 0.28))
-	draw_rect(rug.grow(-10), Color(0.62, 0.24, 0.24))
+	_draw_gym_mat()
 	# walls: top + sides cream with trim; bottom wall with door gap
 	var wall := Color(0.94, 0.89, 0.76)
 	var trim := Color(0.55, 0.42, 0.28)
@@ -246,6 +375,7 @@ func _draw() -> void:
 	var bottom_y := ORIGIN.y + (ROWS - 1) * TILE
 	draw_rect(Rect2(ORIGIN.x, bottom_y, DOOR_TILE.x * TILE, TILE), wall)
 	draw_rect(Rect2(ORIGIN.x + (DOOR_TILE.x + 1) * TILE, bottom_y, (COLS - DOOR_TILE.x - 1) * TILE, TILE), wall)
+	_draw_gym_sign()
 	# door (open, in the gap) + mat
 	var door_rect := Rect2(ORIGIN.x + DOOR_TILE.x * TILE, bottom_y, TILE, TILE)
 	draw_rect(door_rect, Color(0.53, 0.36, 0.22))
@@ -261,8 +391,7 @@ func _draw() -> void:
 	drawables.append({"y": ORIGIN.y + 4 * TILE, "kind": "plant"})
 	# sofa (11..12,5)
 	drawables.append({"y": ORIGIN.y + 6 * TILE, "kind": "sofa"})
-	# assistant NPC
-	var npc_feet := _tile_to_feet(ASSISTANT_TILE)
+	var npc_feet := _tile_to_feet(FERN_TILE)
 	var npc_frame := int(Time.get_ticks_msec() / 700) % 2
 	drawables.append({"y": npc_feet.y, "tex": tex["npc_down_%d" % npc_frame],
 		"rect": Rect2(npc_feet.x - 16, npc_feet.y - 48, 32, 48)})
@@ -290,6 +419,44 @@ func _draw() -> void:
 				_draw_sofa()
 			_:
 				draw_texture_rect(d["tex"], d["rect"], false)
+
+
+func _draw_gym_mat() -> void:
+	var mat := Rect2(ORIGIN + Vector2(5, 5) * TILE, Vector2(5, 3) * TILE)
+	draw_rect(mat, GYM_GREEN.darkened(0.3))
+	draw_rect(mat.grow(-3), GYM_GREEN)
+	draw_rect(mat.grow(-7), GYM_GOLD, false, 1.0)
+	var center := mat.get_center()
+	var court_line := GYM_GOLD.darkened(0.32)
+	draw_line(Vector2(mat.position.x + 7, center.y), Vector2(center.x - 17, center.y), court_line)
+	draw_line(Vector2(center.x + 17, center.y), Vector2(mat.end.x - 7, center.y), court_line)
+	draw_circle(center, 16.0, court_line, false, 1.0, true)
+	_draw_grove_emblem(center, 1.0)
+
+
+func _draw_gym_sign() -> void:
+	var sign := Rect2(ORIGIN + Vector2(116, 3), Vector2(248, 22))
+	draw_rect(sign, GYM_GREEN.darkened(0.3))
+	draw_rect(sign.grow(-1), GYM_GREEN)
+	draw_rect(sign.grow(-2), GYM_GOLD, false, 1.0)
+	_draw_grove_emblem(sign.position + Vector2(14, 10), 0.65)
+	var font := ThemeDB.fallback_font
+	draw_string(font, sign.position + Vector2(26, 15), "AUREA GYM", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, GYM_PARCHMENT)
+	var status := "Challenge available" if _gym_open() else "Challenge locked"
+	if GameState.has_first_badge:
+		status = "Grove Badge earned"
+	draw_string(font, sign.position + Vector2(111, 15), status, HORIZONTAL_ALIGNMENT_RIGHT, 127, 11, GYM_GOLD)
+
+
+func _draw_grove_emblem(center: Vector2, emblem_scale: float) -> void:
+	draw_colored_polygon(PackedVector2Array([
+		center + Vector2(-8, 3) * emblem_scale,
+		center + Vector2(-4, -5) * emblem_scale,
+		center + Vector2(9, -8) * emblem_scale,
+		center + Vector2(6, 4) * emblem_scale,
+		center + Vector2(-2, 7) * emblem_scale,
+	]), GYM_GOLD)
+	draw_line(center + Vector2(-9, 10) * emblem_scale, center + Vector2(4, -3) * emblem_scale, GYM_GREEN.darkened(0.3), 1.2)
 
 
 func _draw_desk() -> void:

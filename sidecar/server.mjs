@@ -7,7 +7,7 @@
 
 import http from 'node:http';
 import {appendFileSync, mkdirSync} from 'node:fs';
-import {randomUUID} from 'node:crypto';
+import {randomInt, randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {parseLine} from './protocol.mjs';
 import {attemptCatch, attemptFlee, createRng, CATCH_RATES} from './catch.mjs';
@@ -17,11 +17,10 @@ import {DEFAULT_PLAYER_TEAM, DEFAULT_ENEMY_TEAM} from './teams.mjs';
 const require = createRequire(import.meta.url);
 const {BattleStream, getPlayerStreams, Teams, Dex} = require('pokemon-showdown');
 
-// gen8customgame, NOT gen8ou: OU's Dynamax Clause bans Dynamax entirely,
-// but Dynamax is a core Gen 8 cartridge mechanic. Custom Game keeps Team
-// Preview and all Gen 8 mechanics with no ladder clauses — closer to how
-// in-game Sword/Shield story battles actually play.
+// Custom Game keeps Team Preview and Gen 8 cartridge mechanics. Apply
+// Dynamax Clause to both sides until the client opts in for the battle.
 const FORMAT = 'gen8customgame';
+const LOCKED_FORMAT = `${FORMAT}@@@Dynamax Clause`;
 
 // Technical log for debugging (logs/sidecar.log). Best-effort: never let
 // logging failures take the battle down.
@@ -63,41 +62,31 @@ export function buildChoice(choice) {
 }
 
 class BattleSession {
-  constructor({player, enemy, seed, wild = false, caughtSpeciesCount = 0, hasFirstBadge = false}) {
+  constructor({player, enemy, seed, wild = false, caughtSpeciesCount = 0, hasFirstBadge = false, allowDynamax = false, onFinish}) {
     this.id = randomUUID();
-    techLog(`battle ${this.id} created: ${player.name} vs ${enemy.name}, seed=${JSON.stringify(seed ?? [1, 2, 3, 4])}${wild ? ' [WILD]' : ''}`);
+    this.battleSeed = seed ?? Array.from({length: 4}, () => randomInt(65536));
+    techLog(`battle ${this.id} created: ${player.name} vs ${enemy.name}, seed=${JSON.stringify(this.battleSeed)}${wild ? ' [WILD]' : ''}`);
     this.events = [];
     this.seq = 0;
     this.done = false;
     this.lastRequest = null;
-    this.rawLastRequest = null;
-    this.battleSeed = seed ?? [1, 2, 3, 4];
+    this.onFinish = onFinish;
+    this.ending = false;
 
-    // Wild battles: catching/running live in this sidecar (Showdown's sim
-    // has no ball throws). A failed ball/flee must still consume the
-    // player's turn, so each p1 set secretly gains Splash as a last move:
-    // on failure we spend that turn on Splash and suppress its log line,
-    // letting the wild Pokemon attack normally. The client-facing request
-    // is filtered so Splash never appears in the player's moveset UI.
     this.wild = !!wild;
     this.wildState = null;
     this.fleeAttempts = 0;
     this.caughtSpeciesCount = caughtSpeciesCount;
     this.hasFirstBadge = hasFirstBadge;
+    this.allowDynamax = allowDynamax;
     this.playerSets = player.team;
-    this.enemySets = enemy.team;
-    this.suppressSplashMove = false;
-    this.splashFallback = false;
+    this.partyPokemon = new Array(player.team.length).fill(null);
+    this.partyIndices = player.team.flatMap((set, index) => Number(set.hp_frac ?? 1) <= 0 ? [] : [index]);
+    this.faintPartyIndices = [];
     this.rng = createRng((this.battleSeed[0] * 31 + this.battleSeed[1]) * 7919 + 13);
-    if (this.wild) {
-      player = {
-        ...player,
-        team: player.team.map((s) => ({
-          ...s,
-          moves: [...s.moves.filter((m) => String(m).toLowerCase() !== 'splash'), 'Splash'],
-        })),
-      };
-      this.playerSets = player.team;
+    if (this.partyIndices.length === 0) {
+      this.finish({type: 'win', winner: enemy.name ?? 'Rival'});
+      return;
     }
 
     const battleStream = new BattleStream();
@@ -111,8 +100,8 @@ class BattleSession {
     void this.readPlayer();
     void this.ai.log; // BattlePlayer keeps its own log; we read omniscient instead.
 
-    const spec = {formatid: FORMAT, seed: this.battleSeed};
-    const p1spec = {name: player.name ?? 'Ash', team: Teams.pack(player.team)};
+    const spec = {formatid: this.allowDynamax ? FORMAT : LOCKED_FORMAT, seed: this.battleSeed};
+    const p1spec = {name: player.name ?? 'Ash', team: Teams.pack(this.partyIndices.map((index) => player.team[index]))};
     const p2spec = {name: enemy.name ?? 'Rival', team: Teams.pack(enemy.team)};
     void this.streams.omniscient.write(
       `>start ${JSON.stringify(spec)}\n` +
@@ -123,6 +112,15 @@ class BattleSession {
 
   push(event) {
     this.events.push({seq: this.seq++, ...event});
+  }
+
+  finish(event) {
+    if (this.done) return;
+    event.party_hp = this.partyPokemon.map((m) => m?.maxhp > 0 ? Math.max(0, m.hp) / m.maxhp : 0);
+    this.push(event);
+    this.done = true;
+    this.onFinish(this.id);
+    techLog(`battle ${this.id} ended: ${event.type} ${event.winner ?? ''}`);
   }
 
   // Showdown player streams push whole messages joined by '\n' with NO
@@ -141,6 +139,12 @@ class BattleSession {
         }
         const event = parseLine(line);
         if (event) {
+          if (event.type === 'switch' || event.type === 'drag') {
+            event.shiny = (event.details ?? '').split(', ').includes('shiny');
+          }
+          if (event.type === 'faint' && String(event.target).startsWith('p1')) {
+            event.partyIndex = this.faintPartyIndices.shift();
+          }
           if (event.species && ['switch', 'drag', 'poke', 'detailschange', 'replace'].includes(event.type)) {
             try {
               const types = Dex.species.get(event.species)?.types;
@@ -148,29 +152,10 @@ class BattleSession {
             } catch {}
           }
           if (this.wild) this._trackWild(event);
-          if (
-            this.suppressSplashMove &&
-            event.type === 'move' &&
-            event.side === 'p1' &&
-            event.move === 'Splash'
-          ) {
-            this.suppressSplashMove = false;
-            continue;
-          }
           if (event.type === 'win' || event.type === 'tie') {
-            // Report end-of-battle HP fractions (team order) so the client
-            // persists party HP between battles.
-            try {
-              const b = this.battleStream?.battle;
-              if (b?.p1) {
-                event.party_hp = b.p1.pokemon.map((m) => (m.maxhp > 0 ? Math.max(0, m.hp) / m.maxhp : 1));
-              }
-            } catch {}
-          }
-          this.push(event);
-          if (event.type === 'win' || event.type === 'tie') {
-            this.done = true;
-            techLog(`battle ${this.id} ended: ${event.type} ${event.winner ?? ''}`);
+            this.finish(event);
+          } else {
+            this.push(event);
           }
         }
       }
@@ -185,12 +170,28 @@ class BattleSession {
       const battle = this.battleStream?.battle;
       if (!battle?.p1) return;
       battle.p1.pokemon.forEach((mon, i) => {
-        const frac = this.playerSets?.[i]?.hp_frac;
-        if (frac == null) return;
-        const f = Math.min(1, Math.max(0, Number(frac)));
-        mon.hp = Math.max(0, Math.round(mon.maxhp * f));
-        if (mon.hp <= 0) mon.fainted = true;
+        const index = this.partyIndices[i];
+        this.partyPokemon[index] = mon;
+        const frac = Number(this.playerSets[index].hp_frac ?? 1);
+        if (Number.isFinite(frac)) mon.hp = Math.min(mon.maxhp, Math.max(1, Math.round(mon.maxhp * frac)));
       });
+      const getRequestData = battle.p1.getRequestData.bind(battle.p1);
+      battle.p1.getRequestData = (...args) => {
+        const request = getRequestData(...args);
+        for (const [index, entry] of request.pokemon.entries()) {
+          entry.partyIndex = this.partyPokemon.indexOf(battle.p1.pokemon[index]);
+        }
+        return request;
+      };
+      // Capture the object at log time. The active slot and nickname in a
+      // translated faint event cannot identify a party member after a switch.
+      const add = battle.add.bind(battle);
+      battle.add = (tag, ...args) => {
+        if (tag === 'faint' && args[0]?.side === battle.p1) {
+          this.faintPartyIndices.push(this.partyPokemon.indexOf(args[0]));
+        }
+        return add(tag, ...args);
+      };
       techLog(`battle ${this.id} starting HP applied`);
     } catch (err) {
       console.error('[sidecar] apply starting HP failed:', err.message);
@@ -208,13 +209,13 @@ class BattleSession {
         if (line.startsWith('|request|')) {
           try {
             const request = JSON.parse(line.slice('|request|'.length));
-            this.rawLastRequest = request;
-            // Always clone + enrich with types for the UI; wild battles
-            // additionally hide the secret Splash filler from the moveset.
             const clientRequest = JSON.parse(JSON.stringify(request));
-            for (const p of clientRequest.side?.pokemon ?? []) {
-              if (this.wild && Array.isArray(p.moves)) {
-                p.moves = p.moves.filter((m) => String(m).toLowerCase() !== 'splash');
+            const liveParty = this.battleStream.battle.p1.pokemon;
+            for (const [index, p] of (clientRequest.side?.pokemon ?? []).entries()) {
+              if (p.partyIndex === undefined) {
+                // The initial preview was serialized before starting HP was restored.
+                p.partyIndex = this.partyPokemon.indexOf(liveParty[index]);
+                p.condition = liveParty[index].getSwitchRequestData().condition;
               }
               try {
                 const sp = Dex.species.get(String(p.details ?? '').split(', ')[0]);
@@ -222,12 +223,11 @@ class BattleSession {
               } catch {}
             }
             for (const act of clientRequest.active ?? []) {
+              if (!this.allowDynamax) {
+                delete act.canDynamax;
+                delete act.maxMoves;
+              }
               if (Array.isArray(act.moves)) {
-                if (this.wild) {
-                  act.moves = act.moves.filter(
-                    (m) => String(m.id ?? m.move ?? '').toLowerCase() !== 'splash',
-                  );
-                }
                 for (const m of act.moves) {
                   try {
                     const mv = Dex.moves.get(m.id ?? m.move);
@@ -244,11 +244,6 @@ class BattleSession {
               }
               const mm = act.maxMoves?.maxMoves;
               if (Array.isArray(mm)) {
-                if (this.wild) {
-                  act.maxMoves.maxMoves = mm.filter(
-                    (m) => String(m.id ?? m.move ?? '').toLowerCase() !== 'splash',
-                  );
-                }
                 for (const m of act.maxMoves.maxMoves) {
                   try {
                     const mv = Dex.moves.get(m.id ?? m.move);
@@ -270,24 +265,24 @@ class BattleSession {
             console.error('[sidecar] bad request JSON:', err.message);
           }
         } else if (line.startsWith('|error|')) {
-          this.push({type: 'error', message: line.slice('|error|'.length)});
-          if (this.splashFallback) {
-            // Hidden Splash was unavailable (e.g. Choice lock): spend the
-            // turn on the first real move instead of deadlocking.
-            this.splashFallback = false;
-            this.suppressSplashMove = false;
-            techLog(`battle ${this.id} splash unavailable, falling back to move 1`);
-            void this.streams.p1.write('move 1');
-          }
+          const message = line.slice('|error|'.length);
+          this.push({type: 'error', message});
+          // Showdown sends its own corrected request for unavailable choices.
+          if (!message.startsWith('[Unavailable choice]')) this._repeatRequest();
         }
       }
     }
   }
 
   choose(choice) {
+    if (this.done || this.ending) return;
     if (this.wild && choice?.type === 'catch') return this._attemptCatch(choice.ball ?? 'poke');
     if (this.wild && choice?.type === 'run') return this._attemptRun();
     const built = buildChoice(choice);
+    if (!this.allowDynamax && (choice?.dynamax ||
+        /(?:^|[,\n])\s*move\s+[^,\n]+\s(?:dynamax|gigantamax|max)(?:\s+[+-]?[1-3])?\s*(?=$|[,\n])/i.test(built))) {
+      return this._rejectChoice('Dynamax is locked for this battle.');
+    }
     techLog(`battle ${this.id} p1 choice: ${built}`);
     void this.streams.p1.write(built);
   }
@@ -326,53 +321,47 @@ class BattleSession {
     }
   }
 
-  _activePlayerInfo() {
-    const side = this.rawLastRequest?.side?.pokemon ?? [];
-    const idx = Math.max(0, side.findIndex((p) => p.active));
-    const details = String(side[idx]?.details ?? '');
-    const [species, lvl] = details.split(', ');
-    const level = Number(String(lvl ?? '').replace('L', '')) || 50;
-    return {idx, species: species ?? '', level, set: this.playerSets[idx] ?? {}};
+  _repeatRequest() {
+    const p1 = this.battleStream?.battle?.p1;
+    if (!this.done && !this.ending && p1?.activeRequest && !p1.activeRequest.wait &&
+        !p1.isChoiceDone() && this.lastRequest && !this.lastRequest.wait) {
+      this.push({type: 'request', request: this.lastRequest});
+    }
   }
 
-  _speedOf(set, speciesName, level) {
-    const base = Dex.species.get(speciesName)?.stats?.spe ?? 50;
-    const ev = set?.evs?.spe ?? 0;
-    let natureMod = 1;
-    try {
-      const nat = Dex.natures.get(set?.nature || 'Serious');
-      if (nat?.plus === 'spe') natureMod = 1.1;
-      else if (nat?.minus === 'spe') natureMod = 0.9;
-    } catch {}
-    const lvl = level ?? set?.level ?? 50;
-    return Math.floor(Math.floor(((2 * base + 31 + Math.floor(ev / 4)) * lvl) / 100 + 5) * natureMod);
+  _rejectChoice(message) {
+    this.push({type: 'error', message});
+    this._repeatRequest();
+  }
+
+  _wildTurnAvailable() {
+    const p1 = this.battleStream?.battle?.p1;
+    return p1?.requestState === 'move' && !p1.isChoiceDone() &&
+      p1.active[0]?.hp > 0 && this.wildState?.hp > 0;
   }
 
   _forceEnd(sideId) {
+    this.ending = true;
     techLog(`battle ${this.id} forcewin ${sideId}`);
     void this.streams.omniscient.write(`>forcewin ${sideId}`);
   }
 
-  _splashPass() {
-    const side = this.rawLastRequest?.side?.pokemon ?? [];
-    const idx0 = Math.max(0, side.findIndex((p) => p.active));
-    const moves = side[idx0]?.moves ?? [];
-    const splashIdx = moves.findIndex((m) => String(m).toLowerCase() === 'splash');
-    this.suppressSplashMove = splashIdx >= 0;
-    this.splashFallback = true;
-    const choice = splashIdx >= 0 ? `move ${splashIdx + 1}` : 'move 1';
-    techLog(`battle ${this.id} spending turn on hidden filler: ${choice} (suppress=${this.suppressSplashMove})`);
-    void this.streams.p1.write(choice);
+  _spendWildTurn() {
+    // The trainer used the turn. A direct pass cannot be blocked by
+    // Taunt, Choice items, or the Pokémon's current moveset.
+    const battle = this.battleStream.battle;
+    battle.p1.choice.actions.push({choice: 'pass'});
+    if (battle.allChoicesDone()) battle.commitChoices();
+    battle.sendUpdates();
   }
 
   _attemptCatch(ball) {
     const foe = this.wildState;
-    const req = this.rawLastRequest;
-    if (!foe || !req?.active || req.forceSwitch?.some(Boolean) || req.teamPreview || foe.hp <= 0) {
-      this.push({type: 'error', message: 'catch not available right now'});
+    if (!this._wildTurnAvailable()) {
+      this._rejectChoice('catch not available right now');
       return;
     }
-    const {level: playerLevel} = this._activePlayerInfo();
+    const playerLevel = this.battleStream.battle.p1.active[0].level;
     const difficulty = !this.hasFirstBadge && foe.level > playerLevel ? 410 / 4096 : 1;
     const rate = CATCH_RATES[String(foe.species).toLowerCase()] ?? 255;
     const result = attemptCatch({
@@ -411,20 +400,18 @@ class BattleSession {
       this._forceEnd('p1');
     } else {
       this.push({type: 'catch_fail', shakes: result.shakes, species: foe.species});
-      this._splashPass();
+      this._spendWildTurn();
     }
   }
 
   _attemptRun() {
-    const foe = this.wildState;
-    const req = this.rawLastRequest;
-    if (!foe || !req?.active || req.forceSwitch?.some(Boolean) || req.teamPreview) {
-      this.push({type: 'error', message: 'cannot run right now'});
+    if (!this._wildTurnAvailable()) {
+      this._rejectChoice('cannot run right now');
       return;
     }
-    const {species, level, set} = this._activePlayerInfo();
-    const ourSpeed = this._speedOf(set, species, level);
-    const foeSpeed = this._speedOf(this.enemySets[0] ?? {}, foe.species, foe.level);
+    const battle = this.battleStream.battle;
+    const ourSpeed = battle.p1.active[0].storedStats.spe;
+    const foeSpeed = battle.p2.active[0].storedStats.spe;
     const result = attemptFlee({ourSpeed, foeSpeed, attempts: this.fleeAttempts, rng: this.rng});
     techLog(
       `battle ${this.id} flee attempt speeds=${ourSpeed}/${foeSpeed} attempts=${this.fleeAttempts} odds=${result.odds} -> ${result.success}`,
@@ -435,12 +422,12 @@ class BattleSession {
     } else {
       this.fleeAttempts++;
       this.push({type: 'flee_fail', attempts: this.fleeAttempts});
-      this._splashPass();
+      this._spendWildTurn();
     }
   }
 }
 
-const battles = new Map();
+const COMPLETED_BATTLE_TTL_MS = 5 * 60 * 1000;
 
 function sendJson(res, status, body) {
   const data = JSON.stringify(body);
@@ -468,7 +455,8 @@ function readBody(req) {
   });
 }
 
-export function createSidecarServer() {
+export function createSidecarServer({defaultSeed} = {}) {
+  const battles = new Map();
   return http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') return sendJson(res, 204, {});
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -490,10 +478,12 @@ export function createSidecarServer() {
         const session = new BattleSession({
           player,
           enemy,
-          seed: body.seed,
+          seed: body.seed ?? defaultSeed,
           wild: !!body.wild,
           caughtSpeciesCount: body.caughtSpeciesCount ?? 0,
           hasFirstBadge: !!body.hasFirstBadge,
+          allowDynamax: body.allowDynamax === true,
+          onFinish: (id) => setTimeout(() => battles.delete(id), COMPLETED_BATTLE_TTL_MS).unref(),
         });
         battles.set(session.id, session);
         // Give the engine a tick to emit teampreview/poke lines before replying.

@@ -12,7 +12,10 @@
     "cache-data": "node tools/cache-data.mjs",
     "test:protocol": "node --test sidecar/protocol.test.mjs",
     "test:battle": "node tests/integration.mjs",
-    "test": "node --test sidecar/protocol.test.mjs"
+    "test": "node --test sidecar/*.test.mjs && node tools/verify.mjs",
+    "start": "node tools/play.mjs",
+    "test:journey": "node tools/verify.mjs --journey",
+    "cache-progression": "node tools/cache-progression.mjs"
   },
   "keywords": [],
   "type": "commonjs",

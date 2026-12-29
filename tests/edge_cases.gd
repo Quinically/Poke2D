@@ -1,0 +1,66 @@
+extends SceneTree
+## Runs after journey.gd exits, using its temporary save and the same server.
+
+var state: Node
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func _process(_delta: float) -> bool:
+	OS.delay_msec(5)
+	return false
+
+func fail_test(reason: String) -> void:
+	push_error(reason)
+	quit(1)
+
+func run() -> void:
+	state = root.get_node("GameState")
+	if state.return_tile != Vector2i(3, 26) or state.party.size() != 2 or state.money != 2000 or state.potions != 1 or state.quest_stage != 3:
+		fail_test("New game process did not resume the completed journey")
+		return
+
+	# A seventh capture must keep its shiny flag, and the next battle must start.
+	for i in 4:
+		state.add_caught({"species": "Lotad", "level": 3, "moves": ["Astonish"]}, 1.0)
+	state.pending_wild = {"species": "Ralts", "level": 4, "moves": ["Growl"], "shiny": true}
+	state.ball_counts.master = 1
+	change_scene_to_file("res://battle/battle.tscn")
+	await scene_changed
+	for i in 400:
+		await create_timer(0.05).timeout
+		if not current_scene.bag_button.disabled:
+			break
+	if current_scene.bag_button.disabled or not current_scene.enemy_sprite.texture.resource_path.contains("front-shiny/ralts"):
+		fail_test("Missing shiny sprite or unavailable bag")
+		return
+	current_scene.bag_button.pressed.emit()
+	current_scene.bag_buttons[3].pressed.emit()
+	await scene_changed
+	if state.party.size() != 6 or state.storage.size() != 1 or not state.storage[0].shiny or state.ball_counts.master != 0:
+		fail_test("Seventh capture went to the wrong place")
+		return
+	# A guaranteed loss with the sole usable member in a non-leading slot.
+	for mon in state.party:
+		mon.hp_frac = 0.0
+	state.party[4].hp_frac = 0.05
+	state.pending_trainer = {"id": "qa", "name": "Training", "team": [
+		{"species": "Rookidee", "level": 50, "moves": ["Peck"]},
+	]}
+	change_scene_to_file("res://battle/battle.tscn")
+	await scene_changed
+	for i in 400:
+		await create_timer(0.05).timeout
+		if not current_scene.fight_button.disabled:
+			break
+	if current_scene.fight_button.disabled or current_scene.side_species.p1 != "Lotad":
+		fail_test("Fainted members blocked the next battle")
+		return
+	current_scene.fight_button.pressed.emit()
+	current_scene.move_buttons[0].pressed.emit()
+	await scene_changed
+	if current_scene.player_tile != Vector2i(8, 13) or state.money != 2000 or not state.party.all(func(mon): return mon.hp_frac == 1.0):
+		fail_test("Defeat did not respawn with full HP and unchanged money")
+		return
+	print("EDGE CASES PASS")
+	quit()

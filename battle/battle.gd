@@ -6,10 +6,10 @@ extends Control
 ## This scene only presents events and sends choices back. It never computes
 ## damage, accuracy, speed order, status ticks, weather duration, etc.
 ##
-## Run the sidecar first:  npm run sidecar
-## Headless autoplay check: godot --headless -- --autoplay
+## Start the full game with npm start, or run npm run sidecar when using the editor.
+## Headless autoplay check: godot --headless res://battle/battle.tscn -- --autoplay
 
-const SIDECAR_URL := "http://127.0.0.1:8765"
+var sidecar_url := "http://127.0.0.1:%d" % (OS.get_environment("POKE_SIDECAR_PORT").to_int() if OS.has_environment("POKE_SIDECAR_PORT") else 8765)
 const BALL_ORDER := ["poke", "great", "ultra", "master"]
 const BALL_NAMES := {"poke": "Poké Ball", "great": "Great Ball", "ultra": "Ultra Ball", "master": "Master Ball"}
 const TYPE_COLORS := {
@@ -34,7 +34,12 @@ var last_seq_seen := -1  # dedupe guard: drop any event with seq <= this
 var poll_busy := false   # serialize event polls so batches can't overlap
 var tech_file: FileAccess
 var battle_done := false
-var start_retry_left := 40
+var interrupted := false
+var before_battle: Dictionary
+var response_deadline := 0
+var exp_bar: ProgressBar
+const Tutor := preload("res://state/move_tutor.gd")
+const PartyPanel := preload("res://overworld/party_panel.gd")
 
 # --- Battle presentation state ---
 var event_queue: Array = []
@@ -92,7 +97,8 @@ var battle_bg: TextureRect
 var wild_mode := false
 var trainer_mode := false
 var caught_received := false
-var fainted_names_p1: Array = []  # player mons that fainted this battle (no XP)
+var participants: Array[int] = []
+var fainted_slots: Array = []  # player mons that fainted this battle (no XP)
 var fled_received := false
 var move_buttons: Array = []
 var party_buttons: Array = []
@@ -118,7 +124,13 @@ func _ready() -> void:
 
 	_build_scene()
 	_start_idle_bobs()
-	_play_cry_for("p1", "scorbunny")
+	before_battle = {
+		"party": GameState.party.duplicate(true),
+		"storage_size": GameState.storage.size(),
+		"ball_counts": GameState.ball_counts.duplicate(),
+		"caught_species": GameState.caught_species.duplicate(),
+		"total_caught": GameState.total_caught,
+	}
 
 	var poll_timer := Timer.new()
 	poll_timer.wait_time = 0.12
@@ -206,7 +218,7 @@ func _make_button(text: String) -> Button:
 	normal.border_color = Color(0.16, 0.15, 0.22)
 	normal.set_border_width_all(2)
 	normal.set_corner_radius_all(8)
-	normal.set_content_margin_all(8)
+	normal.set_content_margin_all(6)
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.bg_color = Color(1.0, 0.97, 0.88)
 	var pressed := normal.duplicate() as StyleBoxFlat
@@ -217,7 +229,7 @@ func _make_button(text: String) -> Button:
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", pressed)
 	b.add_theme_stylebox_override("disabled", disabled)
-	b.add_theme_stylebox_override("focus", hover)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	return b
 
 
@@ -406,7 +418,7 @@ func _build_scene() -> void:
 	enemy_hp_label.visible = false  # Emerald: no HP numbers on the enemy box
 	enemy_status_label = enemy_info.status
 
-	var player_info := _info_panel(Vector2(812, 464), Vector2(428, 92))
+	var player_info := _info_panel(Vector2(812, 417), Vector2(428, 92))
 	player_name_label = player_info.name
 	player_level_label = player_info.level
 	player_hp_bar = player_info.hp_bar
@@ -417,15 +429,15 @@ func _build_scene() -> void:
 	player_hp_label = player_info.hp
 	player_status_label = player_info.status
 
-	# EXP sliver under the player's HP (Emerald-style; cosmetic progress)
+	# EXP sliver under the player's HP
 	var exp_row := HBoxContainer.new()
 	exp_row.add_theme_constant_override("separation", 6)
 	var exp_label := _make_label("EXP", 12, Color(0.35, 0.35, 0.42))
 	exp_row.add_child(exp_label)
-	var exp_bar := ProgressBar.new()
+	exp_bar = ProgressBar.new()
 	exp_bar.min_value = 0
 	exp_bar.max_value = 100
-	exp_bar.value = 42
+	exp_bar.value = 0
 	exp_bar.show_percentage = false
 	exp_bar.custom_minimum_size = Vector2(0, 6)
 	exp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -470,8 +482,8 @@ func _make_particles(col: Color, gravity: Vector2, speed: float, amount: int) ->
 
 func _build_dialogue() -> void:
 	var panel := PanelContainer.new()
-	panel.position = Vector2(16, 562)
-	panel.size = Vector2(1248, 158)
+	panel.position = Vector2(16, 546)
+	panel.size = Vector2(1248, 168)
 	panel.add_theme_stylebox_override("panel", _panel_style(Color(0.98, 0.97, 0.94, 0.97)))
 	add_child(panel)
 
@@ -754,7 +766,39 @@ func _http(method: int, path: String, body: Dictionary, mode: String) -> void:
 	add_child(req)
 	var headers := PackedStringArray(["Content-Type: application/json"])
 	var payload := JSON.stringify(body) if method == HTTPClient.METHOD_POST else ""
-	req.request(SIDECAR_URL + path, headers, method, payload)
+	if req.request(sidecar_url + path, headers, method, payload) != OK:
+		req.queue_free()
+		_interrupt("Could not send the battle request.")
+
+
+func _interrupt(reason: String) -> void:
+	if interrupted or battle_done:
+		return
+	interrupted = true
+	event_queue.clear()
+	pending_request.clear()
+	_hide_menu()
+	_set_main_menu_enabled(false)
+	_tech_log(reason)
+	var popup := AcceptDialog.new()
+	popup.title = "Battle interrupted"
+	popup.dialog_text = reason + "\nYour team and items will be restored to their pre-battle state.\nLaunch with npm start to run the local battle server."
+	popup.ok_button_text = "Return to map"
+	popup.confirmed.connect(_cancel_battle)
+	popup.canceled.connect(_cancel_battle)
+	add_child(popup)
+	popup.popup_centered()
+
+
+func _cancel_battle() -> void:
+	GameState.party = before_battle.party
+	GameState.storage.resize(before_battle.storage_size)
+	GameState.ball_counts = before_battle.ball_counts
+	GameState.caught_species = before_battle.caught_species
+	GameState.total_caught = before_battle.total_caught
+	GameState.pending_wild = {}
+	GameState.pending_trainer = {}
+	get_tree().change_scene_to_file("res://overworld/overworld.tscn")
 
 
 func _on_http_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray, mode: String, req: HTTPRequest) -> void:
@@ -762,15 +806,17 @@ func _on_http_completed(result: int, code: int, _headers: PackedStringArray, bod
 	if mode == "events":
 		poll_busy = false
 	_tech_log("http mode=%s result=%d code=%d bytes=%d" % [mode, result, code, body.size()], true)
-	if result != HTTPRequest.RESULT_SUCCESS or code < 200 or code >= 300:
-		if mode == "start" and start_retry_left > 0:
-			start_retry_left -= 1
-			_set_dialogue("Sidecar not reachable yet — run: npm run sidecar  (retrying…)")
-			await get_tree().create_timer(1.5).timeout
-			_start_battle()
+	if interrupted or battle_done:
+		return
+	if result != HTTPRequest.RESULT_SUCCESS:
+		_interrupt("Lost connection to the local battle server.")
 		return
 	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
 	if not (parsed is Dictionary):
+		_interrupt("The battle server sent an unreadable response.")
+		return
+	if code < 200 or code >= 300:
+		_interrupt(String(parsed.get("error", "Battle request failed.")))
 		return
 	var data: Dictionary = parsed
 	match mode:
@@ -778,6 +824,10 @@ func _on_http_completed(result: int, code: int, _headers: PackedStringArray, bod
 			battle_id = String(data.get("battle_id", data.get("battleId", "")))
 			if battle_id == "":
 				battle_id = String(data.get("id", ""))
+			if battle_id.is_empty():
+				_interrupt("The server could not start this battle.")
+				return
+			response_deadline = Time.get_ticks_msec() + 15000
 			since_seq = -1
 			for ev in data.get("events", []):
 				_enqueue(ev)
@@ -791,7 +841,7 @@ func _on_http_completed(result: int, code: int, _headers: PackedStringArray, bod
 
 
 func _start_battle() -> void:
-	fainted_names_p1.clear()
+	fainted_slots.clear()
 	if battle_id != "":
 		return
 	# --test-battle swaps in QA teams that force burn (Will-O-Wisp), rain
@@ -803,11 +853,11 @@ func _start_battle() -> void:
 	var trainer_data: Dictionary = GameState.pending_trainer
 	trainer_mode = not trainer_data.is_empty() and not wild_mode and not test_battle
 	run_button.visible = wild_mode
-	battle_bg.visible = wild_mode and battle_bg.texture != null
+	battle_bg.visible = (wild_mode or trainer_mode) and battle_bg.texture != null
 	if wild_mode:
 		# The wild Pokemon is ALREADY standing in the grass when the arena
 		# appears; only the trainer's Pokemon gets thrown out afterwards.
-		_load_species("p2", String(wild_set.get("species", "")))
+		_load_species("p2", String(wild_set.get("species", "")), wild_set.get("shiny", false))
 		side_name["p2"] = String(wild_set.get("name", wild_set.get("species", "")))
 		side_level["p2"] = int(wild_set.get("level", 5))
 		side_types["p2"] = _known_types(String(wild_set.get("species", "")))
@@ -859,13 +909,19 @@ func _test_enemy_team() -> Array:
 
 
 func _on_poll_timeout() -> void:
-	if battle_id == "" or battle_done or poll_busy:
+	if interrupted or battle_id == "" or battle_done or poll_busy:
+		return
+	if response_deadline > 0 and Time.get_ticks_msec() > response_deadline and not queue_processing:
+		_interrupt("No turn was received from the battle server.")
 		return
 	poll_busy = true
 	_http(HTTPClient.METHOD_GET, "/battles/%s/events?since=%d" % [battle_id, since_seq], {}, "events")
 
 
 func _send_choice(choice: Dictionary) -> void:
+	if interrupted or battle_done or pending_request.is_empty():
+		return
+	response_deadline = Time.get_ticks_msec() + 15000
 	print("[battle] sent choice: ", JSON.stringify(choice))
 	_tech_log("sent choice: %s" % JSON.stringify(choice))
 	pending_request = {}
@@ -923,7 +979,7 @@ func _process_queue() -> void:
 	queue_processing = false
 	if debug_events:
 		print("[battle] queue drained; pending_request_empty=", pending_request.is_empty(), " done=", battle_done)
-	if battle_done:
+	if battle_done or interrupted:
 		_set_main_menu_enabled(false)
 		return
 	_try_show_menu()
@@ -939,10 +995,19 @@ func _present(ev: Dictionary) -> void:
 		print("[battle] event seq=", ev.get("seq", -1), " type=", type, " queue_left=", event_queue.size())
 	_append_battle_log(_describe_event(ev))
 	match type:
+		"error":
+			_set_dialogue(String(ev.get("message", "Please choose another action.")))
+			await _wait(1.0)
 		"request":
+			response_deadline = 0
 			pending_request = ev.get("request", {})
 			var side_req: Dictionary = pending_request.get("side", {})
 			party_cache = side_req.get("pokemon", [])
+			if not pending_request.get("teamPreview", false) and not _force_switch_needed():
+				var slot := _active_slot()
+				if not participants.has(slot):
+					participants.append(slot)
+			_refresh_exp()
 			await _wait(0.05)
 		"turn":
 			_set_dialogue("Turn %d" % int(ev.get("turn", 0)))
@@ -978,8 +1043,8 @@ func _present(ev: Dictionary) -> void:
 			await _wait(0.45)
 		"switch", "drag":
 			var side := String(ev.get("side", "p1"))
-			_load_species(side, String(ev.get("species", "")))
-			side_name[side] = String(ev.get("pokemon", ""))
+			_load_species(side, String(ev.get("species", "")), ev.get("shiny", false))
+			side_name[side] = ("★ " if ev.get("shiny", false) else "") + String(ev.get("pokemon", ""))
 			if ev.get("level") != null:
 				side_level[side] = int(ev.level)
 			var st: Variant = ev.get("status", "")
@@ -1004,9 +1069,9 @@ func _present(ev: Dictionary) -> void:
 			await _faint_animation(side)
 			await _wait(0.45)
 			if side == "p1":
-				fainted_names_p1.append(String(ev.get("pokemon", "")))
+				fainted_slots.append(int(ev.get("partyIndex", _active_slot())))
 			elif side == "p2":
-				await _present_xp_lines(_award_xp_for(String(side_species.get("p2", "")), int(side_level["p2"]), trainer_mode))
+				await _present_xp_lines(_award_xp_for(String(side_species.get("p2", "")), int(side_level["p2"])))
 		"dynamax":
 			var side := _side_of_ref(String(ev.get("target", "")))
 			_set_dialogue("%s Dynamaxed!" % String(ev.get("pokemon", "?")))
@@ -1050,6 +1115,8 @@ func _present(ev: Dictionary) -> void:
 			_set_dialogue("%s's %s fell!" % [String(ev.get("pokemon", "?")), _stat_words(String(ev.get("stat", "")))])
 			await _wait(0.30)
 		"catch_begin":
+			var ball := String(ev.get("ball", "poke"))
+			GameState.ball_counts[ball] = maxi(0, int(GameState.ball_counts.get(ball, 0)) - 1)
 			await _present_catch_begin(ev)
 		"catch_shake":
 			await _present_catch_shake(ev)
@@ -1061,7 +1128,9 @@ func _present(ev: Dictionary) -> void:
 				hp_frac = float(ev.get("hp", 0)) / float(ev.get("maxhp", 1))
 			# Catch XP goes to the pre-catch party (Gen 8 Exp All rules:
 			# the caught Pokemon itself does not gain from its capture).
-			var catch_xp_lines := _award_xp_for(String(GameState.pending_wild.get("species", "")), int(GameState.pending_wild.get("level", 5)), false)
+			var catch_xp_lines := _award_xp_for(String(GameState.pending_wild.get("species", "")), int(GameState.pending_wild.get("level", 5)))
+			if GameState.party.size() >= 6:
+				catch_xp_lines.append("%s was sent to PC storage." % caught_species)
 			GameState.add_caught(GameState.pending_wild, hp_frac)
 			_set_dialogue("Gotcha! %s was caught!" % caught_species)
 			_play_cry_for("p2", _slug(caught_species))
@@ -1106,42 +1175,76 @@ func _present(ev: Dictionary) -> void:
 		"flee_fail":
 			_set_dialogue("Can't escape!")
 			await _wait(0.4)
-		"win":
-			var winner := String(ev.get("winner", ""))
-			_apply_party_hp(ev.get("party_hp"))
-			if caught_received or fled_received:
-				pass  # dialogue already set by the catch/flee branch
-			elif winner == "Ash":
-				_set_dialogue("Victory!")
-			else:
-				_set_dialogue("You lost! Everything went black…")
-			battle_done = true
-			await _wait(0.8)
-			if wild_mode or trainer_mode:
-				if winner != "Ash" and not caught_received and not fled_received:
-					GameState.return_tile = Vector2i(8, 13)  # white-out respawn
-				if trainer_mode:
-					if winner == "Ash" and not GameState.defeated_trainers.has("lia_route1"):
-						GameState.defeated_trainers.append("lia_route1")
-						GameState.money += 300
-						_tech_log("trainer defeated: +₽300 (money=%d)" % GameState.money)
-					GameState.pending_trainer = {}
-				GameState.pending_wild = {}
-				for notice in GameState.check_evolutions():
-					_set_dialogue(String(notice))
-					await _wait(1.0)
-				await _wait(1.2)
-				get_tree().change_scene_to_file("res://overworld/overworld.tscn")
-		"tie":
-			_apply_party_hp(ev.get("party_hp"))
-			_set_dialogue("The battle ended in a tie.")
-			battle_done = true
-			await _wait(0.6)
+		"win", "tie":
+			await _end_battle(ev)
 		"raw":
-			print("[battle-raw] ", ev.get("line", ""))
-			await _wait(0.08)
+			if debug_events:
+				print("[battle-raw] ", ev.get("line", ""))
 		_:
 			await _wait(0.22)
+
+
+func _end_battle(ev: Dictionary) -> void:
+	battle_done = true
+	_apply_party_hp(ev.get("party_hp"))
+	var won: bool = ev.get("winner", "") == "Ash"
+	var lines: Array = []
+	if not (caught_received or fled_received):
+		if ev.type == "tie":
+			lines.append("The battle ended in a tie.")
+		elif won:
+			lines.append("Victory!")
+		else:
+			lines.append("You lost! Everything went black…")
+	if not (wild_mode or trainer_mode):
+		await _present_xp_lines(lines)
+		return
+	if not GameState.has_usable_party():
+		GameState.heal_party()
+		GameState.return_tile = Vector2i(8, 13)
+		lines.append("Back in Aurea Town, your team fully recovered.")
+	if trainer_mode and won:
+		var trainer_id := String(GameState.pending_trainer.get("id", "lia_route1"))
+		var reward := int(GameState.pending_trainer.get("reward", 300))
+		if not GameState.defeated_trainers.has(trainer_id):
+			GameState.defeated_trainers.append(trainer_id)
+		GameState.money += reward
+		lines.append("You earned ₽%d!" % reward)
+	GameState.pending_trainer = {}
+	GameState.pending_wild = {}
+	var previous := GameState.party.duplicate(true)
+	lines.append_array(GameState.check_evolutions())
+	lines.append_array(_learn_moves(previous))
+	await _present_xp_lines(lines)
+	await _wait(0.6)
+	get_tree().change_scene_to_file("res://overworld/overworld.tscn")
+
+
+func _learn_moves(previous: Array) -> Array:
+	var lines: Array = []
+	for i in previous.size():
+		var mon: Dictionary = GameState.party[i]
+		for move in Tutor.learn_on_level(mon, GameState.progression, previous[i].level, previous[i].species):
+			lines.append("%s learned %s!" % [mon.species, move])
+	return lines
+
+
+func _active_slot() -> int:
+	for member in party_cache:
+		if member.get("active", false):
+			return int(member.get("partyIndex", 0))
+	return 0
+
+
+func _refresh_exp() -> void:
+	var index := _active_slot()
+	if index < 0 or index >= GameState.party.size():
+		return
+	var mon: Dictionary = GameState.party[index]
+	var growth: String = GameState.SPECIES_DATA.get(mon.species, {}).get("growth", "medium-fast")
+	var start := GameState.xp_for_level(growth, mon.level)
+	var end := GameState.xp_for_level(growth, mon.level + 1)
+	exp_bar.value = 100.0 * (mon.xp - start) / (end - start) if end > start else 100.0
 
 
 func _take_screenshot() -> void:
@@ -1409,20 +1512,12 @@ func _slug(name: String) -> String:
 
 
 func _known_types(species: String) -> Array:
-	var table := {
-		"Poochyena": ["Dark"], "Wurmple": ["Bug"], "Lotad": ["Water", "Grass"],
-		"Zigzagoon": ["Normal"], "Ralts": ["Psychic"], "Seedot": ["Grass"],
-		"Rookidee": ["Normal", "Flying"], "Yamper": ["Electric"],
-		"Chewtle": ["Water"], "Wooloo": ["Normal"],
-		"Scorbunny": ["Fire"], "Grookey": ["Grass"], "Sobble": ["Water"],
-	}
-	return table.get(species, [])
+	return GameState.progression.get(species, {}).get("types", [])
 
 
-func _load_species(side: String, species: String) -> void:
+func _load_species(side: String, species: String, shiny := false) -> void:
 	side_species[side] = species
-	var kind := "back" if side == "p1" else "front"
-	var path := "res://assets/sprites/%s/%s.png" % [kind, _slug(species)]
+	var path := PartyPanel.sprite_path(_slug(species), shiny, side == "p1")
 	var tex: TextureRect = player_sprite if side == "p1" else enemy_sprite
 	var placeholder: Label = player_placeholder if side == "p1" else enemy_placeholder
 	if ResourceLoader.exists(path):
@@ -1438,7 +1533,9 @@ func _load_species(side: String, species: String) -> void:
 		placeholder.text = species
 
 
-func _play_cry_for(side: String, species_slug: String) -> void:
+func _play_cry_for(_side: String, species_slug: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	var path := "res://assets/cries/%s.ogg" % species_slug
 	if ResourceLoader.exists(path):
 		cry_player.stream = load(path)
@@ -1506,17 +1603,16 @@ func _prettify_move(id: String) -> String:
 	return " ".join(words)
 
 
-func _award_xp_for(species: String, level: int, trainer_battle: bool) -> Array:
-	# Awards Gen 8-style XP to the whole (non-fainted) party and returns
-	# dialogue lines: the gain line plus any level-up notices.
+func _award_xp_for(species: String, level: int) -> Array:
 	if species == "" or GameState.party.is_empty():
 		return []
-	var amount := GameState.xp_amount(species, level, trainer_battle)
-	var notices := GameState.award_xp(amount, fainted_names_p1)
-	_tech_log("XP +%d from %s Lv%d: %s" % [amount, species, level, str(notices)])
-	var lines: Array = ["Your party gained %d Exp. Points!" % amount]
-	lines.append_array(notices)
-	return lines
+	var previous := GameState.party.duplicate(true)
+	var notices := GameState.award_xp(species, level, participants, fainted_slots)
+	participants.clear()
+	notices.append_array(_learn_moves(previous))
+	_refresh_exp()
+	_tech_log("XP from %s Lv%d: %s" % [species, level, str(notices)])
+	return notices
 
 
 func _present_xp_lines(lines: Array) -> void:
@@ -1730,7 +1826,6 @@ func _show_bag() -> void:
 func _throw_ball(ball: String) -> void:
 	if int(GameState.ball_counts.get(ball, 0)) <= 0:
 		return
-	GameState.ball_counts[ball] = int(GameState.ball_counts[ball]) - 1
 	_send_choice({"type": "catch", "ball": ball})
 
 

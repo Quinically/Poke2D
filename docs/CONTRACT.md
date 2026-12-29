@@ -8,13 +8,19 @@ damage. All Showdown protocol lines are translated to the JSON events below.
 
 ## Sidecar HTTP API (implemented by main agent in `sidecar/server.mjs`)
 
-- `GET /health` → `{ok:true, format:'gen8ou'}`
-- `POST /battles` body `{player:{name,team:[sets]}, enemy:{name,team:[sets]}, seed?:[n,n,n,n]}`
-  → `{battleId, events:[]}`. A set: `{name?, species, ability?, item?, moves:[], evs?, nature?, level?}`.
+- `GET /health` → `{ok:true, format:'gen8customgame', battles:number}`
+- `POST /battles` body `{player:{name,team:[sets]}, enemy:{name,team:[sets]}, seed?:[n,n,n,n], wild?:bool, caughtSpeciesCount?:number, hasFirstBadge?:bool}`
+  → `{battleId, events:[]}`. A set: `{name?, species, ability?, item?, moves:[], evs?, nature?, level?, hp_frac?, shiny?}`.
 - `GET /battles/:id/events?since=<seq>` → `{events:[{seq,type,...}], done:bool}`
-- `POST /battles/:id/choice` body `{choice: {type:'move',move:1,dynamax?:bool,mega?:bool,zmove?:bool,ultra?:bool,target?:number} | {type:'switch',index:2} | {type:'team',order:[2,1,3]} | {type:'default'} | {type:'pass'} | {raw:'move 2'}}`
+- `POST /battles/:id/choice` body `{choice: {type:'move',move:1,dynamax?:bool,mega?:bool,zmove?:bool,ultra?:bool,target?:number} | {type:'switch',index:2} | {type:'team',order:[2,1,3]} | {type:'catch',ball:'poke'|'great'|'ultra'|'master'} | {type:'run'} | {type:'default'} | {type:'pass'} | {raw:'move 2'}}`
   → `{ok:true}`
 - `GET /battles/:id/request` → last request JSON sent to p1 (or `{}` if none yet)
+
+### Party identity
+
+The active team has one to six members. The server leaves fainted members out of the simulation. Switch choices refer to the current one-based simulator order. Each player request entry carries a zero-based `partyIndex` into the original saved party. Player faint events use the same index. Switch events include a `shiny` boolean. Win and tie events include `party_hp` as fractions in original party order, including zeroes for members who started fainted.
+
+A successful catch or escape is followed by one terminal result. A failed attempt spends the turn. The client debits a ball on `catch_begin`. The server reports invalid choices as error events and resends an actionable request when possible. Completed sessions expire after five minutes.
 
 ## Event shapes (implemented by Ember subagent in `sidecar/protocol.mjs`)
 

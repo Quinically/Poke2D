@@ -80,6 +80,7 @@ async function main() {
       body: JSON.stringify({
         player: {name: 'Ash', team: playerTeam},
         enemy: {name: 'Rival', team: enemyTeam},
+        allowDynamax: true,
         seed: [42, 7, 99, 2024],
       }),
     })
