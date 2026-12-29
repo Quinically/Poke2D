@@ -1,0 +1,22 @@
+{
+  "name": "poke2d",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "scripts": {
+    "sidecar": "node sidecar/server.mjs",
+    "cache-data": "node tools/cache-data.mjs",
+    "test:protocol": "node --test sidecar/protocol.test.mjs",
+    "test:battle": "node tests/integration.mjs",
+    "test": "node --test sidecar/protocol.test.mjs"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "dependencies": {
+    "pokemon-showdown": "^0.11.11"
+  }
+}

@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://overworld/interior.gd" id="1_int"]
+
+[node name="Interior" type="Node2D"]
+script = ExtResource("1_int")
+
+[node name="Camera2D" type="Camera2D" parent="."]
+position = Vector2(640, 326)
+enabled = true
+zoom = Vector2(2, 2)

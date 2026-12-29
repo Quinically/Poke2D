@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 2,
+  "provider": "openai",
+  "kind": "image",
+  "route": "codex-cli",
+  "requestedModel": "codex-image_gen",
+  "options": {
+    "tool": "image_gen"
+  },
+  "promptSha256": "b25d114ae09ae751da2f1f99ecf9e33821af62fc9bc5d8b223c08189a7eb2ac2",
+  "fingerprint": "5af938f4e4d9d6db05995d303a3f493d200ccb0e0825a29a788804191914923a",
+  "estimate": {
+    "usd": 0.0,
+    "currency": "USD",
+    "pricesVersion": "2026-12-27",
+    "items": [],
+    "basis": "subscription quota call: no per-call USD price; counted by call caps"
+  },
+  "consent": {
+    "provider": "openai",
+    "model": "codex-image_gen",
+    "calls": 1,
+    "estimateUsd": 0.0,
+    "route": "codex-cli",
+    "quota": true,
+    "account": "the user's own Codex sign-in (ChatGPT)",
+    "note": "uses the subscription quota of that sign-in, never API credit"
+  },
+  "artSource": "host_image",
+  "execution": "execute",
+  "status": "failed",
+  "outputDir": "../../../../../tmp/opencode/asf-out/terrain1",
+  "receipt": {
+    "startedAt": "2026-12-28T10:12:17.419Z",
+    "submittedAt": "2026-12-28T10:12:17.421Z",
+    "completedAt": "2026-12-28T10:12:21.431Z",
+    "wallMs": 4013,
+    "providerMs": 4008,
+    "attempt": 1,
+    "purpose": "route_media image",
+    "toolVersion": "cli_media/1.1.2",
+    "outcomeCode": "AUTH_REQUIRED"
+  },
+  "ledger": {
+    "projectDir": "../..",
+    "reservationId": "fe9c8178507b4e349ffb6fc44f397fe5",
+    "status": "failed"
+  },
+  "cliRun": {
+    "tool": "codex",
+    "runId": "1b7f13f2f04f41b38cfe60ca285f25e6",
+    "cwd": "<tmp>/forge-cli-1b7f13f2f04f-0ee521d8",
+    "startedAt": "2026-12-28T10:12:17.419Z",
+    "version": "0.177.4",
+    "versionText": "codex-cli 0.177.4",
+    "recipe": "codex-exec-imagegen/1",
+    "home": "CODEX_HOME",
+    "verifiedBefore": false,
+    "threadId": "01a2bc22-fcef-7322-9ca1-7972f2e2cf34"
+  },
+  "error": {
+    "code": "AUTH_REQUIRED",
+    "message": "the Codex CLI is not signed in; run its login command in your own terminal"
+  },
+  "errorType": "CliMediaError"
+}

@@ -1,0 +1,845 @@
+[
+ {
+  "slug": "venusaur",
+  "name": "venusaur",
+  "id": 3,
+  "types": [
+   "grass",
+   "poison"
+  ],
+  "stats": {
+   "hp": 80,
+   "attack": 82,
+   "defense": 83,
+   "special-attack": 100,
+   "special-defense": 100,
+   "speed": 80
+  },
+  "height": 20,
+  "weight": 1000,
+  "files": {
+   "front": "assets/sprites/front/venusaur.png",
+   "back": "assets/sprites/back/venusaur.png",
+   "frontShiny": "assets/sprites/frontShiny/venusaur.png",
+   "backShiny": "assets/sprites/backShiny/venusaur.png",
+   "cry": "assets/cries/venusaur.ogg"
+  }
+ },
+ {
+  "slug": "arcanine",
+  "name": "arcanine",
+  "id": 59,
+  "types": [
+   "fire"
+  ],
+  "stats": {
+   "hp": 90,
+   "attack": 110,
+   "defense": 80,
+   "special-attack": 100,
+   "special-defense": 80,
+   "speed": 95
+  },
+  "height": 19,
+  "weight": 1550,
+  "files": {
+   "front": "assets/sprites/front/arcanine.png",
+   "back": "assets/sprites/back/arcanine.png",
+   "frontShiny": "assets/sprites/frontShiny/arcanine.png",
+   "backShiny": "assets/sprites/backShiny/arcanine.png",
+   "cry": "assets/cries/arcanine.ogg"
+  }
+ },
+ {
+  "slug": "poochyena",
+  "name": "poochyena",
+  "id": 261,
+  "types": [
+   "dark"
+  ],
+  "stats": {
+   "hp": 35,
+   "attack": 55,
+   "defense": 35,
+   "special-attack": 30,
+   "special-defense": 30,
+   "speed": 35
+  },
+  "height": 5,
+  "weight": 136,
+  "capture_rate": 255,
+  "files": {
+   "front": "assets/sprites/front/poochyena.png",
+   "back": "assets/sprites/back/poochyena.png",
+   "frontShiny": "assets/sprites/front-shiny/poochyena.png",
+   "backShiny": "assets/sprites/back-shiny/poochyena.png",
+   "cry": "assets/cries/poochyena.ogg"
+  }
+ },
+ {
+  "slug": "zigzagoon",
+  "name": "zigzagoon",
+  "id": 263,
+  "types": [
+   "normal"
+  ],
+  "stats": {
+   "hp": 38,
+   "attack": 30,
+   "defense": 41,
+   "special-attack": 30,
+   "special-defense": 41,
+   "speed": 60
+  },
+  "height": 4,
+  "weight": 175,
+  "capture_rate": 255,
+  "files": {
+   "front": "assets/sprites/front/zigzagoon.png",
+   "back": "assets/sprites/back/zigzagoon.png",
+   "frontShiny": "assets/sprites/front-shiny/zigzagoon.png",
+   "backShiny": "assets/sprites/back-shiny/zigzagoon.png",
+   "cry": "assets/cries/zigzagoon.ogg"
+  }
+ },
+ {
+  "slug": "wurmple",
+  "name": "wurmple",
+  "id": 265,
+  "types": [
+   "bug"
+  ],
+  "stats": {
+   "hp": 45,
+   "attack": 45,
+   "defense": 35,
+   "special-attack": 20,
+   "special-defense": 30,
+   "speed": 20
+  },
+  "height": 3,
+  "weight": 36,
+  "capture_rate": 255,
+  "files": {
+   "front": "assets/sprites/front/wurmple.png",
+   "back": "assets/sprites/back/wurmple.png",
+   "frontShiny": "assets/sprites/front-shiny/wurmple.png",
+   "backShiny": "assets/sprites/back-shiny/wurmple.png",
+   "cry": "assets/cries/wurmple.ogg"
+  }
+ },
+ {
+  "slug": "lotad",
+  "name": "lotad",
+  "id": 270,
+  "types": [
+   "water",
+   "grass"
+  ],
+  "stats": {
+   "hp": 40,
+   "attack": 30,
+   "defense": 30,
+   "special-attack": 40,
+   "special-defense": 50,
+   "speed": 30
+  },
+  "height": 5,
+  "weight": 26,
+  "capture_rate": 255,
+  "files": {
+   "front": "assets/sprites/front/lotad.png",
+   "back": "assets/sprites/back/lotad.png",
+   "frontShiny": "assets/sprites/front-shiny/lotad.png",
+   "backShiny": "assets/sprites/back-shiny/lotad.png",
+   "cry": "assets/cries/lotad.ogg"
+  }
+ },
+ {
+  "slug": "seedot",
+  "name": "seedot",
+  "id": 273,
+  "types": [
+   "grass"
+  ],
+  "stats": {
+   "hp": 40,
+   "attack": 40,
+   "defense": 50,
+   "special-attack": 30,
+   "special-defense": 30,
+   "speed": 30
+  },
+  "height": 5,
+  "weight": 40,
+  "capture_rate": 255,
+  "files": {
+   "front": "assets/sprites/front/seedot.png",
+   "back": "assets/sprites/back/seedot.png",
+   "frontShiny": "assets/sprites/front-shiny/seedot.png",
+   "backShiny": "assets/sprites/back-shiny/seedot.png",
+   "cry": "assets/cries/seedot.ogg"
+  }
+ },
+ {
+  "slug": "wingull",
+  "name": "wingull",
+  "id": 278,
+  "types": [
+   "water",
+   "flying"
+  ],
+  "stats": {
+   "hp": 40,
+   "attack": 30,
+   "defense": 30,
+   "special-attack": 55,
+   "special-defense": 30,
+   "speed": 85
+  },
+  "height": 6,
+  "weight": 95,
+  "files": {
+   "front": "assets/sprites/front/wingull.png",
+   "back": "assets/sprites/back/wingull.png",
+   "frontShiny": "assets/sprites/frontShiny/wingull.png",
+   "backShiny": "assets/sprites/backShiny/wingull.png",
+   "cry": "assets/cries/wingull.ogg"
+  }
+ },
+ {
+  "slug": "pelipper",
+  "name": "pelipper",
+  "id": 279,
+  "types": [
+   "water",
+   "flying"
+  ],
+  "stats": {
+   "hp": 60,
+   "attack": 50,
+   "defense": 100,
+   "special-attack": 95,
+   "special-defense": 70,
+   "speed": 65
+  },
+  "height": 12,
+  "weight": 280,
+  "files": {
+   "front": "assets/sprites/front/pelipper.png",
+   "back": "assets/sprites/back/pelipper.png",
+   "frontShiny": "assets/sprites/frontShiny/pelipper.png",
+   "backShiny": "assets/sprites/backShiny/pelipper.png",
+   "cry": "assets/cries/pelipper.ogg"
+  }
+ },
+ {
+  "slug": "ralts",
+  "name": "ralts",
+  "id": 280,
+  "types": [
+   "psychic",
+   "fairy"
+  ],
+  "stats": {
+   "hp": 28,
+   "attack": 25,
+   "defense": 25,
+   "special-attack": 45,
+   "special-defense": 35,
+   "speed": 40
+  },
+  "height": 4,
+  "weight": 66,
+  "capture_rate": 235,
+  "files": {
+   "front": "assets/sprites/front/ralts.png",
+   "back": "assets/sprites/back/ralts.png",
+   "frontShiny": "assets/sprites/front-shiny/ralts.png",
+   "backShiny": "assets/sprites/back-shiny/ralts.png",
+   "cry": "assets/cries/ralts.ogg"
+  }
+ },
+ {
+  "slug": "garchomp",
+  "name": "garchomp",
+  "id": 445,
+  "types": [
+   "dragon",
+   "ground"
+  ],
+  "stats": {
+   "hp": 108,
+   "attack": 130,
+   "defense": 95,
+   "special-attack": 80,
+   "special-defense": 85,
+   "speed": 102
+  },
+  "height": 19,
+  "weight": 950,
+  "files": {
+   "front": "assets/sprites/front/garchomp.png",
+   "back": "assets/sprites/back/garchomp.png",
+   "frontShiny": "assets/sprites/frontShiny/garchomp.png",
+   "backShiny": "assets/sprites/backShiny/garchomp.png",
+   "cry": "assets/cries/garchomp.ogg"
+  }
+ },
+ {
+  "slug": "ferrothorn",
+  "name": "ferrothorn",
+  "id": 598,
+  "types": [
+   "grass",
+   "steel"
+  ],
+  "stats": {
+   "hp": 74,
+   "attack": 94,
+   "defense": 131,
+   "special-attack": 54,
+   "special-defense": 116,
+   "speed": 20
+  },
+  "height": 10,
+  "weight": 1100,
+  "files": {
+   "front": "assets/sprites/front/ferrothorn.png",
+   "back": "assets/sprites/back/ferrothorn.png",
+   "frontShiny": "assets/sprites/frontShiny/ferrothorn.png",
+   "backShiny": "assets/sprites/backShiny/ferrothorn.png",
+   "cry": "assets/cries/ferrothorn.ogg"
+  }
+ },
+ {
+  "slug": "mareanie",
+  "name": "mareanie",
+  "id": 747,
+  "types": [
+   "poison",
+   "water"
+  ],
+  "stats": {
+   "hp": 50,
+   "attack": 53,
+   "defense": 62,
+   "special-attack": 43,
+   "special-defense": 52,
+   "speed": 45
+  },
+  "height": 4,
+  "weight": 80,
+  "files": {
+   "front": "assets/sprites/front/mareanie.png",
+   "back": "assets/sprites/back/mareanie.png",
+   "frontShiny": "assets/sprites/frontShiny/mareanie.png",
+   "backShiny": "assets/sprites/backShiny/mareanie.png",
+   "cry": "assets/cries/mareanie.ogg"
+  }
+ },
+ {
+  "slug": "toxapex",
+  "name": "toxapex",
+  "id": 748,
+  "types": [
+   "poison",
+   "water"
+  ],
+  "stats": {
+   "hp": 50,
+   "attack": 63,
+   "defense": 152,
+   "special-attack": 53,
+   "special-defense": 142,
+   "speed": 35
+  },
+  "height": 7,
+  "weight": 145,
+  "files": {
+   "front": "assets/sprites/front/toxapex.png",
+   "back": "assets/sprites/back/toxapex.png",
+   "frontShiny": "assets/sprites/frontShiny/toxapex.png",
+   "backShiny": "assets/sprites/backShiny/toxapex.png",
+   "cry": "assets/cries/toxapex.ogg"
+  }
+ },
+ {
+  "slug": "grookey",
+  "name": "grookey",
+  "id": 810,
+  "types": [
+   "grass"
+  ],
+  "stats": {
+   "hp": 50,
+   "attack": 65,
+   "defense": 50,
+   "special-attack": 40,
+   "special-defense": 40,
+   "speed": 65
+  },
+  "height": 3,
+  "weight": 50,
+  "files": {
+   "front": "assets/sprites/front/grookey.png",
+   "back": "assets/sprites/back/grookey.png",
+   "frontShiny": "assets/sprites/frontShiny/grookey.png",
+   "backShiny": "assets/sprites/backShiny/grookey.png",
+   "cry": "assets/cries/grookey.ogg"
+  }
+ },
+ {
+  "slug": "thwackey",
+  "name": "thwackey",
+  "id": 811,
+  "types": [
+   "grass"
+  ],
+  "stats": {
+   "hp": 70,
+   "attack": 85,
+   "defense": 70,
+   "special-attack": 55,
+   "special-defense": 60,
+   "speed": 80
+  },
+  "height": 7,
+  "weight": 140,
+  "files": {
+   "front": "assets/sprites/front/thwackey.png",
+   "back": "assets/sprites/back/thwackey.png",
+   "frontShiny": "assets/sprites/frontShiny/thwackey.png",
+   "backShiny": "assets/sprites/backShiny/thwackey.png",
+   "cry": "assets/cries/thwackey.ogg"
+  }
+ },
+ {
+  "slug": "rillaboom",
+  "name": "rillaboom",
+  "id": 812,
+  "types": [
+   "grass"
+  ],
+  "stats": {
+   "hp": 100,
+   "attack": 125,
+   "defense": 90,
+   "special-attack": 60,
+   "special-defense": 70,
+   "speed": 85
+  },
+  "height": 21,
+  "weight": 900,
+  "files": {
+   "front": "assets/sprites/front/rillaboom.png",
+   "back": "assets/sprites/back/rillaboom.png",
+   "frontShiny": "assets/sprites/frontShiny/rillaboom.png",
+   "backShiny": "assets/sprites/backShiny/rillaboom.png",
+   "cry": "assets/cries/rillaboom.ogg"
+  }
+ },
+ {
+  "slug": "scorbunny",
+  "name": "scorbunny",
+  "id": 813,
+  "types": [
+   "fire"
+  ],
+  "stats": {
+   "hp": 50,
+   "attack": 71,
+   "defense": 40,
+   "special-attack": 40,
+   "special-defense": 40,
+   "speed": 69
+  },
+  "height": 3,
+  "weight": 45,
+  "files": {
+   "front": "assets/sprites/front/scorbunny.png",
+   "back": "assets/sprites/back/scorbunny.png",
+   "frontShiny": "assets/sprites/frontShiny/scorbunny.png",
+   "backShiny": "assets/sprites/backShiny/scorbunny.png",
+   "cry": "assets/cries/scorbunny.ogg"
+  }
+ },
+ {
+  "slug": "raboot",
+  "name": "raboot",
+  "id": 814,
+  "types": [
+   "fire"
+  ],
+  "stats": {
+   "hp": 65,
+   "attack": 86,
+   "defense": 60,
+   "special-attack": 55,
+   "special-defense": 60,
+   "speed": 94
+  },
+  "height": 6,
+  "weight": 90,
+  "files": {
+   "front": "assets/sprites/front/raboot.png",
+   "back": "assets/sprites/back/raboot.png",
+   "frontShiny": "assets/sprites/frontShiny/raboot.png",
+   "backShiny": "assets/sprites/backShiny/raboot.png",
+   "cry": "assets/cries/raboot.ogg"
+  }
+ },
+ {
+  "slug": "cinderace",
+  "name": "cinderace",
+  "id": 815,
+  "types": [
+   "fire"
+  ],
+  "stats": {
+   "hp": 80,
+   "attack": 116,
+   "defense": 75,
+   "special-attack": 65,
+   "special-defense": 75,
+   "speed": 119
+  },
+  "height": 14,
+  "weight": 330,
+  "files": {
+   "front": "assets/sprites/front/cinderace.png",
+   "back": "assets/sprites/back/cinderace.png",
+   "frontShiny": "assets/sprites/frontShiny/cinderace.png",
+   "backShiny": "assets/sprites/backShiny/cinderace.png",
+   "cry": "assets/cries/cinderace.ogg"
+  }
+ },
+ {
+  "slug": "sobble",
+  "name": "sobble",
+  "id": 816,
+  "types": [
+   "water"
+  ],
+  "stats": {
+   "hp": 50,
+   "attack": 40,
+   "defense": 40,
+   "special-attack": 70,
+   "special-defense": 40,
+   "speed": 70
+  },
+  "height": 3,
+  "weight": 40,
+  "files": {
+   "front": "assets/sprites/front/sobble.png",
+   "back": "assets/sprites/back/sobble.png",
+   "frontShiny": "assets/sprites/frontShiny/sobble.png",
+   "backShiny": "assets/sprites/backShiny/sobble.png",
+   "cry": "assets/cries/sobble.ogg"
+  }
+ },
+ {
+  "slug": "drizzile",
+  "name": "drizzile",
+  "id": 817,
+  "types": [
+   "water"
+  ],
+  "stats": {
+   "hp": 65,
+   "attack": 60,
+   "defense": 55,
+   "special-attack": 95,
+   "special-defense": 55,
+   "speed": 90
+  },
+  "height": 7,
+  "weight": 115,
+  "files": {
+   "front": "assets/sprites/front/drizzile.png",
+   "back": "assets/sprites/back/drizzile.png",
+   "frontShiny": "assets/sprites/frontShiny/drizzile.png",
+   "backShiny": "assets/sprites/backShiny/drizzile.png",
+   "cry": "assets/cries/drizzile.ogg"
+  }
+ },
+ {
+  "slug": "inteleon",
+  "name": "inteleon",
+  "id": 818,
+  "types": [
+   "water"
+  ],
+  "stats": {
+   "hp": 70,
+   "attack": 85,
+   "defense": 65,
+   "special-attack": 125,
+   "special-defense": 65,
+   "speed": 120
+  },
+  "height": 19,
+  "weight": 452,
+  "files": {
+   "front": "assets/sprites/front/inteleon.png",
+   "back": "assets/sprites/back/inteleon.png",
+   "frontShiny": "assets/sprites/frontShiny/inteleon.png",
+   "backShiny": "assets/sprites/backShiny/inteleon.png",
+   "cry": "assets/cries/inteleon.ogg"
+  }
+ },
+ {
+  "slug": "rookidee",
+  "name": "rookidee",
+  "id": 821,
+  "types": [
+   "flying"
+  ],
+  "stats": {
+   "hp": 38,
+   "attack": 47,
+   "defense": 35,
+   "special-attack": 33,
+   "special-defense": 35,
+   "speed": 57
+  },
+  "height": 2,
+  "weight": 18,
+  "files": {
+   "front": "assets/sprites/front/rookidee.png",
+   "back": "assets/sprites/back/rookidee.png",
+   "frontShiny": "assets/sprites/frontShiny/rookidee.png",
+   "backShiny": "assets/sprites/backShiny/rookidee.png",
+   "cry": "assets/cries/rookidee.ogg"
+  }
+ },
+ {
+  "slug": "corvisquire",
+  "name": "corvisquire",
+  "id": 822,
+  "types": [
+   "flying"
+  ],
+  "stats": {
+   "hp": 68,
+   "attack": 67,
+   "defense": 55,
+   "special-attack": 43,
+   "special-defense": 55,
+   "speed": 77
+  },
+  "height": 8,
+  "weight": 160,
+  "files": {
+   "front": "assets/sprites/front/corvisquire.png",
+   "back": "assets/sprites/back/corvisquire.png",
+   "frontShiny": "assets/sprites/frontShiny/corvisquire.png",
+   "backShiny": "assets/sprites/backShiny/corvisquire.png",
+   "cry": "assets/cries/corvisquire.ogg"
+  }
+ },
+ {
+  "slug": "corviknight",
+  "name": "corviknight",
+  "id": 823,
+  "types": [
+   "flying",
+   "steel"
+  ],
+  "stats": {
+   "hp": 98,
+   "attack": 87,
+   "defense": 105,
+   "special-attack": 53,
+   "special-defense": 85,
+   "speed": 67
+  },
+  "height": 22,
+  "weight": 750,
+  "files": {
+   "front": "assets/sprites/front/corviknight.png",
+   "back": "assets/sprites/back/corviknight.png",
+   "frontShiny": "assets/sprites/frontShiny/corviknight.png",
+   "backShiny": "assets/sprites/backShiny/corviknight.png",
+   "cry": "assets/cries/corviknight.ogg"
+  }
+ },
+ {
+  "slug": "wooloo",
+  "name": "wooloo",
+  "id": 831,
+  "types": [
+   "normal"
+  ],
+  "stats": {
+   "hp": 42,
+   "attack": 40,
+   "defense": 55,
+   "special-attack": 40,
+   "special-defense": 45,
+   "speed": 48
+  },
+  "height": 6,
+  "weight": 60,
+  "files": {
+   "front": "assets/sprites/front/wooloo.png",
+   "back": "assets/sprites/back/wooloo.png",
+   "frontShiny": "assets/sprites/frontShiny/wooloo.png",
+   "backShiny": "assets/sprites/backShiny/wooloo.png",
+   "cry": "assets/cries/wooloo.ogg"
+  }
+ },
+ {
+  "slug": "dubwool",
+  "name": "dubwool",
+  "id": 832,
+  "types": [
+   "normal"
+  ],
+  "stats": {
+   "hp": 72,
+   "attack": 80,
+   "defense": 100,
+   "special-attack": 60,
+   "special-defense": 90,
+   "speed": 88
+  },
+  "height": 13,
+  "weight": 430,
+  "files": {
+   "front": "assets/sprites/front/dubwool.png",
+   "back": "assets/sprites/back/dubwool.png",
+   "frontShiny": "assets/sprites/frontShiny/dubwool.png",
+   "backShiny": "assets/sprites/backShiny/dubwool.png",
+   "cry": "assets/cries/dubwool.ogg"
+  }
+ },
+ {
+  "slug": "chewtle",
+  "name": "chewtle",
+  "id": 833,
+  "types": [
+   "water"
+  ],
+  "stats": {
+   "hp": 50,
+   "attack": 64,
+   "defense": 50,
+   "special-attack": 38,
+   "special-defense": 38,
+   "speed": 44
+  },
+  "height": 3,
+  "weight": 85,
+  "files": {
+   "front": "assets/sprites/front/chewtle.png",
+   "back": "assets/sprites/back/chewtle.png",
+   "frontShiny": "assets/sprites/frontShiny/chewtle.png",
+   "backShiny": "assets/sprites/backShiny/chewtle.png",
+   "cry": "assets/cries/chewtle.ogg"
+  }
+ },
+ {
+  "slug": "drednaw",
+  "name": "drednaw",
+  "id": 834,
+  "types": [
+   "water",
+   "rock"
+  ],
+  "stats": {
+   "hp": 90,
+   "attack": 115,
+   "defense": 90,
+   "special-attack": 48,
+   "special-defense": 68,
+   "speed": 74
+  },
+  "height": 10,
+  "weight": 1155,
+  "files": {
+   "front": "assets/sprites/front/drednaw.png",
+   "back": "assets/sprites/back/drednaw.png",
+   "frontShiny": "assets/sprites/frontShiny/drednaw.png",
+   "backShiny": "assets/sprites/backShiny/drednaw.png",
+   "cry": "assets/cries/drednaw.ogg"
+  }
+ },
+ {
+  "slug": "yamper",
+  "name": "yamper",
+  "id": 835,
+  "types": [
+   "electric"
+  ],
+  "stats": {
+   "hp": 59,
+   "attack": 45,
+   "defense": 50,
+   "special-attack": 40,
+   "special-defense": 50,
+   "speed": 26
+  },
+  "height": 3,
+  "weight": 135,
+  "files": {
+   "front": "assets/sprites/front/yamper.png",
+   "back": "assets/sprites/back/yamper.png",
+   "frontShiny": "assets/sprites/frontShiny/yamper.png",
+   "backShiny": "assets/sprites/backShiny/yamper.png",
+   "cry": "assets/cries/yamper.ogg"
+  }
+ },
+ {
+  "slug": "boltund",
+  "name": "boltund",
+  "id": 836,
+  "types": [
+   "electric"
+  ],
+  "stats": {
+   "hp": 69,
+   "attack": 90,
+   "defense": 60,
+   "special-attack": 90,
+   "special-defense": 60,
+   "speed": 121
+  },
+  "height": 10,
+  "weight": 340,
+  "files": {
+   "front": "assets/sprites/front/boltund.png",
+   "back": "assets/sprites/back/boltund.png",
+   "frontShiny": "assets/sprites/frontShiny/boltund.png",
+   "backShiny": "assets/sprites/backShiny/boltund.png",
+   "cry": "assets/cries/boltund.ogg"
+  }
+ },
+ {
+  "slug": "obstagoon",
+  "name": "obstagoon",
+  "id": 862,
+  "types": [
+   "dark",
+   "normal"
+  ],
+  "stats": {
+   "hp": 93,
+   "attack": 90,
+   "defense": 101,
+   "special-attack": 60,
+   "special-defense": 81,
+   "speed": 95
+  },
+  "height": 16,
+  "weight": 460,
+  "files": {
+   "front": "assets/sprites/front/obstagoon.png",
+   "back": "assets/sprites/back/obstagoon.png",
+   "frontShiny": "assets/sprites/frontShiny/obstagoon.png",
+   "backShiny": "assets/sprites/backShiny/obstagoon.png",
+   "cry": "assets/cries/obstagoon.ogg"
+  }
+ }
+]
