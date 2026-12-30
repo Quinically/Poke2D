@@ -9,10 +9,10 @@ damage. All Showdown protocol lines are translated to the JSON events below.
 ## Sidecar HTTP API (implemented by main agent in `sidecar/server.mjs`)
 
 - `GET /health` → `{ok:true, format:'gen8customgame', battles:number}`
-- `POST /battles` body `{player:{name,team:[sets]}, enemy:{name,team:[sets]}, seed?:[n,n,n,n], wild?:bool, caughtSpeciesCount?:number, hasFirstBadge?:bool, allowDynamax?:bool}`
+- `POST /battles` body `{player:{name,team:[sets]}, enemy:{name,team:[sets]}, seed?:[n,n,n,n], wild?:bool, caughtSpeciesCount?:number, hasFirstBadge?:bool, allowDynamax?:bool, medicine?:{potion?:number,super_potion?:number,revive?:number}}`
   → `{battleId, events:[...], done:bool}`. A set: `{name?, species, ability?, item?, moves:[], evs?, nature?, level?, hp_frac?, shiny?}`.
 - `GET /battles/:id/events?since=<seq>` → `{events:[{seq,type,...}], done:bool}`
-- `POST /battles/:id/choice` body `{choice: {type:'move',move:1,dynamax?:bool,mega?:bool,zmove?:bool,ultra?:bool,target?:number} | {type:'switch',index:2} | {type:'team',order:[2,1,3]} | {type:'catch',ball:'poke'|'great'|'ultra'|'master'} | {type:'run'} | {type:'default'} | {type:'pass'} | {raw:'move 2'}}`
+- `POST /battles/:id/choice` body `{choice: {type:'move',move:1,dynamax?:bool,mega?:bool,zmove?:bool,ultra?:bool,target?:number} | {type:'switch',index:2} | {type:'team',order:[2,1,3]} | {type:'catch',ball:'poke'|'great'|'ultra'|'master'} | {type:'medicine',item:'potion'|'super_potion'|'revive',partyIndex:0} | {type:'run'} | {type:'default'} | {type:'pass'} | {raw:'move 2'}}`
   → `{ok:true}`
 - `GET /battles/:id/request` → last request JSON sent to p1 (or `{}` if none yet)
 
@@ -49,6 +49,12 @@ and `types`; active move entries carry `type`, `category`, `power`,
 `switch`, `drag`, `poke`, `detailschange` and `replace` carry `species` and,
 when Showdown knows it, `types`. Player `switch`/`drag` events also carry
 `shiny` (parsed from the details string).
+
+### Bag actions
+
+A move request in a wild battle carries `catchOdds`, a map from ball keys to probabilities in [0, 1]. The client shows only stocked balls. Recompute on each request, including after switches. Display rounding reserves 100% for a guaranteed catch.
+
+During a normal move request, medicine targets the original zero-based `partyIndex`. The server checks its remaining stock, the target and the turn before applying healing. It emits `medicine {item, partyIndex, pokemon, active, hp, maxhp, restored}` and spends the player's turn. Debit inventory on this event. Invalid choices leave stock and the turn intact. Revive can target a partner that fainted during the current battle. Previously fainted partners are absent from the simulation and can be revived in the field.
 
 ### Wild catch and run
 
@@ -139,9 +145,9 @@ Enemy: Rookidee / Yamper / Chewtle (level 50).
 
 ## Game state, saving and audio (client-side contract)
 
-`state/game_state.gd` (autoload `GameState`) persists save version 2 to
+`state/game_state.gd` (autoload `GameState`) persists save version 3 to
 `user://save.json` (previous good save kept as `save.json.bak`): party,
-storage, potions, money, quest stage/baseline, caught counts, ball counts,
+storage, potions, super potions, revives, berries, journal records and claims, money, quest stage/baseline, caught counts, ball counts,
 `has_first_badge`, `battles_completed`, `harvests`, `dynamax_unlocked`,
 `defeated_trainers`, return tile. Loaded values are validated and clamped.
 
@@ -151,7 +157,9 @@ storage, potions, money, quest stage/baseline, caught counts, ball counts,
   changes, and the Dynamax Band gift. Manual **Esc → Save** (`save_game()`)
   is always available in the field.
 - `battles_completed` increments once per settled battle that was not fled;
-  berry bushes regrow after 3 such battles and each harvest pays ₽150.
+  berry bushes regrow after 3 such battles and each harvest adds a Ripe Berry worth ₽150 at the Mart.
+- Namespaced entries in `harvests` preserve the trail cache, survey progress, tram access and rotation. Trainer victory flags track the crossing, marks and summit.
+- Version 3 migrates the Seedot line to the corrected growth curve while preserving the current level and fractional progress toward the next level.
 - `state/game_audio.gd` (autoload `GameAudio`) plays pooled effects via
   `play_effect(cue)` (`res://assets/audio/<cue>.wav`, silently skipped if
   missing) and crossfades field music (overworld/lab) with battle music.

@@ -9,9 +9,9 @@ const STARTERS := {
 }
 
 const MoveTutor := preload("res://state/move_tutor.gd")
+const ItemCatalog := preload("res://state/item_catalog.gd")
 const STARTER_LEVEL := 5
 const MAX_PARTY_SIZE := 6
-const POTION_HP := 20
 const PROGRESSION_PATH := "res://data/cache/progression.json"
 const ROSTER_PATH := "res://data/cache/roster.json"
 const SAVE_PATH := "user://save.json"
@@ -24,42 +24,51 @@ const MAX_JSON_INTEGER := 9_007_199_254_740_991
 # (standard Pokedex values). "evo": [species, level] for level-up
 # evolutions reachable in-game; stone evolutions (Ludicolo/Nuzleaf+) stop.
 const SPECIES_DATA := {
+	"Wingull": {"base_xp": 54, "growth": "medium-fast", "evo": ["Pelipper", 25]},
+	"Pelipper": {"base_xp": 154, "growth": "medium-fast"},
+	"Wooloo": {"base_xp": 122, "growth": "medium-fast", "evo": ["Dubwool", 24]},
+	"Dubwool": {"base_xp": 172, "growth": "medium-fast"},
+	"Mareanie": {"base_xp": 61, "growth": "medium-fast", "evo": ["Toxapex", 38]},
+	"Toxapex": {"base_xp": 173, "growth": "medium-fast"},
 	"Scorbunny": {"base_xp": 62, "growth": "medium-slow", "evo": ["Raboot", 16]},
-	"Raboot": {"base_xp": 142, "growth": "medium-slow", "evo": ["Cinderace", 35]},
-	"Cinderace": {"base_xp": 239, "growth": "medium-slow"},
+	"Raboot": {"base_xp": 147, "growth": "medium-slow", "evo": ["Cinderace", 35]},
+	"Cinderace": {"base_xp": 265, "growth": "medium-slow"},
 	"Grookey": {"base_xp": 62, "growth": "medium-slow", "evo": ["Thwackey", 16]},
-	"Thwackey": {"base_xp": 142, "growth": "medium-slow", "evo": ["Rillaboom", 35]},
-	"Rillaboom": {"base_xp": 239, "growth": "medium-slow"},
+	"Thwackey": {"base_xp": 147, "growth": "medium-slow", "evo": ["Rillaboom", 35]},
+	"Rillaboom": {"base_xp": 265, "growth": "medium-slow"},
 	"Sobble": {"base_xp": 62, "growth": "medium-slow", "evo": ["Drizzile", 16]},
-	"Drizzile": {"base_xp": 142, "growth": "medium-slow", "evo": ["Inteleon", 35]},
-	"Inteleon": {"base_xp": 239, "growth": "medium-slow"},
+	"Drizzile": {"base_xp": 147, "growth": "medium-slow", "evo": ["Inteleon", 35]},
+	"Inteleon": {"base_xp": 265, "growth": "medium-slow"},
 	"Poochyena": {"base_xp": 56, "growth": "medium-fast", "evo": ["Mightyena", 18]},
 	"Mightyena": {"base_xp": 147, "growth": "medium-fast"},
-	"Wurmple": {"base_xp": 39, "growth": "medium-fast", "evo": ["Silcoon", 7]},
+	"Wurmple": {"base_xp": 56, "growth": "medium-fast", "evo": ["Silcoon", 7]},
 	"Silcoon": {"base_xp": 72, "growth": "medium-fast", "evo": ["Beautifly", 10]},
 	"Beautifly": {"base_xp": 178, "growth": "medium-fast"},
-	"Lotad": {"base_xp": 53, "growth": "medium-slow", "evo": ["Lombre", 14]},
-	"Lombre": {"base_xp": 148, "growth": "medium-slow"},
+	"Lotad": {"base_xp": 44, "growth": "medium-slow", "evo": ["Lombre", 14]},
+	"Lombre": {"base_xp": 119, "growth": "medium-slow"},
 	"Zigzagoon": {"base_xp": 56, "growth": "medium-fast", "evo": ["Linoone", 20]},
-	"Linoone": {"base_xp": 128, "growth": "medium-fast"},
-	"Ralts": {"base_xp": 40, "growth": "slow", "evo": ["Kirlia", 16]},
-	"Kirlia": {"base_xp": 144, "growth": "slow", "evo": ["Gardevoir", 30]},
-	"Gardevoir": {"base_xp": 259, "growth": "slow"},
-	"Seedot": {"base_xp": 53, "growth": "medium-fast", "evo": ["Nuzleaf", 14]},
-	"Nuzleaf": {"base_xp": 141, "growth": "medium-fast"},
-	"Rookidee": {"base_xp": 53, "growth": "medium-slow", "evo": ["Corvisquire", 18]},
-	"Corvisquire": {"base_xp": 144, "growth": "medium-slow", "evo": ["Corviknight", 38]},
-	"Corviknight": {"base_xp": 241, "growth": "medium-slow"},
-	"Yamper": {"base_xp": 56, "growth": "fast", "evo": ["Boltund", 25]},
-	"Boltund": {"base_xp": 177, "growth": "fast", "ability": "Strong Jaw"},
-	"Chewtle": {"base_xp": 56, "growth": "medium-fast", "evo": ["Drednaw", 22]},
-	"Drednaw": {"base_xp": 177, "growth": "medium-fast"},
+	"Linoone": {"base_xp": 147, "growth": "medium-fast"},
+	"Ralts": {"base_xp": 40, "growth": "slow", "evo": ["Kirlia", 20]},
+	"Kirlia": {"base_xp": 97, "growth": "slow", "evo": ["Gardevoir", 30]},
+	"Gardevoir": {"base_xp": 233, "growth": "slow"},
+	"Seedot": {"base_xp": 44, "growth": "medium-slow", "evo": ["Nuzleaf", 14]},
+	"Nuzleaf": {"base_xp": 119, "growth": "medium-slow"},
+	"Rookidee": {"base_xp": 49, "growth": "medium-slow", "evo": ["Corvisquire", 18]},
+	"Corvisquire": {"base_xp": 128, "growth": "medium-slow", "evo": ["Corviknight", 38]},
+	"Corviknight": {"base_xp": 248, "growth": "medium-slow"},
+	"Yamper": {"base_xp": 54, "growth": "fast", "evo": ["Boltund", 25]},
+	"Boltund": {"base_xp": 172, "growth": "fast", "ability": "Strong Jaw"},
+	"Chewtle": {"base_xp": 57, "growth": "medium-fast", "evo": ["Drednaw", 22]},
+	"Drednaw": {"base_xp": 170, "growth": "medium-fast"},
 }
 
 
 var party: Array = []  # {species, level, xp, ability, moves, nature, evs, hp_frac, shiny}
 var storage: Array = []
 var potions := 0
+var super_potions := 0
+var revives := 0
+var berries := 0
 var progression: Dictionary:
 	get:
 		if not _progression_loaded:
@@ -73,6 +82,8 @@ var pending_trainer: Dictionary = {}  # {name, team:[sets]} awaiting a trainer b
 var defeated_trainers: Array = []  # Trainer IDs with rematches unlocked.
 var return_tile := Vector2i(8, 13)  # where the overworld resumes after battle
 var caught_species: Array = []  # distinct species caught (critical-capture dex count)
+var journal_species: Array = []  # persistent journal record: owned/caught species, incl. stored + evolved forms
+var journal_claimed: Array = []  # field-journal goal ids whose one-time prize was claimed
 var total_caught := 0
 var ball_counts := DEFAULT_BALL_COUNTS.duplicate()
 var money := 0
@@ -169,6 +180,7 @@ func check_evolutions() -> Array:
 			var from := sp
 			sp = String(evo[0])
 			mon["species"] = sp
+			record_journal_species(sp)
 			mon["ability"] = _evolved_ability(from, sp, String(mon.get("ability", "")))
 			notices.append("%s evolved into %s!" % [from, sp])
 	return notices
@@ -189,6 +201,7 @@ func add_starter(species: String) -> void:
 	})
 	if not caught_species.has(species):
 		caught_species.append(species)
+	record_journal_species(species)
 
 
 func starter_moves(species: String) -> Array:
@@ -252,15 +265,20 @@ func autosave() -> bool:
 
 func save_game() -> bool:
 	var data := {
-		"version": 2,
+		"version": 3,
 		"party": party,
 		"storage": storage,
 		"potions": potions,
+		"super_potions": super_potions,
+		"revives": revives,
+		"berries": berries,
 		"money": money,
 		"quest_stage": quest_stage,
 		"quest_baseline_caught": quest_baseline_caught,
 		"total_caught": total_caught,
 		"caught_species": caught_species,
+		"journal_species": journal_species,
+		"journal_claimed": journal_claimed,
 		"ball_counts": ball_counts,
 		"has_first_badge": has_first_badge,
 		"battles_completed": battles_completed,
@@ -302,10 +320,15 @@ func load_game() -> bool:
 		party.resize(MAX_PARTY_SIZE)
 	money = _saved_int(data.get("money"), 0)
 	potions = _saved_int(data.get("potions"), 0)
+	super_potions = _saved_int(data.get("super_potions"), 0)
+	revives = _saved_int(data.get("revives"), 0)
+	berries = _saved_int(data.get("berries"), 0)
 	quest_stage = _saved_int(data.get("quest_stage"), 0, 0, 3)
 	quest_baseline_caught = _saved_int(data.get("quest_baseline_caught"), 0)
 	total_caught = _saved_int(data.get("total_caught"), 0)
 	caught_species = _saved_strings(data.get("caught_species"))
+	journal_species = _saved_strings(data.get("journal_species"))
+	journal_claimed = _saved_strings(data.get("journal_claimed"))
 	defeated_trainers = _saved_strings(data.get("defeated_trainers"))
 	ball_counts = DEFAULT_BALL_COUNTS.duplicate()
 	var saved_balls: Variant = data.get("ball_counts")
@@ -321,6 +344,8 @@ func load_game() -> bool:
 	if tile is Array and tile.size() == 2:
 		return_tile.x = _saved_int(tile[0], 8, -2_147_483_648, 2_147_483_647)
 		return_tile.y = _saved_int(tile[1], 13, -2_147_483_648, 2_147_483_647)
+	# Legacy saves have no journal record: seed it from what was caught/owned.
+	sync_journal_species()
 	return true
 
 
@@ -335,12 +360,73 @@ func add_caught(wild_set: Dictionary, hp_frac: float) -> void:
 		"moves": wild_set.get("moves", []),
 		"nature": wild_set.get("nature", "Serious"),
 		"evs": wild_set.get("evs", {}),
-		"hp_frac": clampf(hp_frac, 0.05, 1.0),
+		"hp_frac": clampf(hp_frac, 0.0, 1.0),
 		"shiny": _saved_bool(wild_set.get("shiny")),
 	})
 	total_caught += 1
 	if not caught_species.has(wild_set["species"]):
 		caught_species.append(wild_set["species"])
+	record_journal_species(String(wild_set["species"]))
+
+
+# --- Field journal record -------------------------------------------------
+# Owned-only: party + storage catches (and starters), kept after evolution,
+# deposit/withdraw, or any later party change. Battles seen never counts.
+
+func record_journal_species(species: String) -> bool:
+	var added := false
+	for sp: String in _journal_ancestors(species) + [species]:
+		if not sp.strip_edges().is_empty() and not journal_species.has(sp):
+			journal_species.append(sp)
+			added = true
+	return added
+
+
+func sync_journal_species() -> void:
+	for species: String in caught_species:
+		record_journal_species(species)
+	for mon: Dictionary in party + storage:
+		record_journal_species(String(mon.get("species", "")))
+
+
+func has_journal_species(species: String) -> bool:
+	sync_journal_species()
+	return journal_species.has(species)
+
+
+func journal_recorded_species() -> Array:
+	sync_journal_species()
+	return journal_species.duplicate()
+
+
+func has_journal_claim(goal_id: String) -> bool:
+	return journal_claimed.has(goal_id)
+
+
+func claim_journal_prize(goal_id: String, potion_count := 0, great_count := 0, ultra_count := 0) -> bool:
+	if goal_id.strip_edges().is_empty() or journal_claimed.has(goal_id):
+		return false
+	journal_claimed.append(goal_id)
+	potions += maxi(potion_count, 0)
+	ball_counts["great"] = int(ball_counts.get("great", 0)) + maxi(great_count, 0)
+	ball_counts["ultra"] = int(ball_counts.get("ultra", 0)) + maxi(ultra_count, 0)
+	return true
+
+
+func _journal_ancestors(species: String) -> Array:
+	var parent_by_child := {}
+	for base: String in SPECIES_DATA:
+		var evo: Variant = SPECIES_DATA[base].get("evo")
+		if evo is Array and evo.size() == 2:
+			parent_by_child[String(evo[0])] = base
+	var chain: Array = []
+	var current := species
+	var guard := 0
+	while parent_by_child.has(current) and guard < 8:
+		current = String(parent_by_child[current])
+		chain.push_front(current)
+		guard += 1
+	return chain
 
 
 func deposit(index: int) -> bool:
@@ -383,26 +469,96 @@ func has_usable_party() -> bool:
 
 
 func use_potion(index: int) -> bool:
-	if potions <= 0 or index < 0 or index >= party.size():
+	return use_medicine("potion", index)
+
+
+func item_count(item_id: String) -> int:
+	match item_id:
+		"potion":
+			return potions
+		"super_potion":
+			return super_potions
+		"revive":
+			return revives
+		"berry":
+			return berries
+	return int(ball_counts.get(item_id, 0)) if ItemCatalog.BALLS.has(item_id) else 0
+
+
+func add_item(item_id: String, count: int = 1) -> bool:
+	var current := item_count(item_id)
+	if not ItemCatalog.INVENTORY_ITEMS.has(item_id) or count <= 0 or count > MAX_JSON_INTEGER - current:
 		return false
-	var mon: Dictionary = party[index]
-	var fraction := float(mon.get("hp_frac", 1.0))
-	if fraction <= 0.0 or fraction >= 1.0:
+	_set_item_count(item_id, current + count)
+	return true
+
+
+func consume_item(item_id: String) -> bool:
+	var count := item_count(item_id)
+	if count <= 0:
 		return false
-	var max_hp := _max_hp(mon)
-	if max_hp <= 0:
+	_set_item_count(item_id, count - 1)
+	return true
+
+
+func buy_item(item_id: String) -> bool:
+	var price := ItemCatalog.buy_price(item_id)
+	if price <= 0 or money < price or not add_item(item_id):
 		return false
-	var hp := maxi(1, roundi(fraction * max_hp))
-	if hp >= max_hp:
+	money -= price
+	return true
+
+
+func sell_item(item_id: String) -> bool:
+	var price := ItemCatalog.sale_price(item_id)
+	if price <= 0 or money > MAX_JSON_INTEGER - price or not consume_item(item_id):
 		return false
-	mon["hp_frac"] = float(mini(max_hp, hp + POTION_HP)) / max_hp
-	potions -= 1
+	money += price
+	return true
+
+
+func can_use_medicine(item_id: String, index: int) -> bool:
+	return item_count(item_id) > 0 and _medicine_fraction(item_id, index) > 0.0
+
+
+func use_medicine(item_id: String, index: int) -> bool:
+	var healed_fraction := _medicine_fraction(item_id, index)
+	if healed_fraction <= 0.0 or not consume_item(item_id):
+		return false
+	party[index]["hp_frac"] = healed_fraction
 	return true
 
 
 func heal_party() -> void:
 	for mon: Dictionary in party:
 		mon["hp_frac"] = 1.0
+
+
+func _set_item_count(item_id: String, count: int) -> void:
+	match item_id:
+		"potion":
+			potions = count
+		"super_potion":
+			super_potions = count
+		"revive":
+			revives = count
+		"berry":
+			berries = count
+		_:
+			ball_counts[item_id] = count
+
+
+func _medicine_fraction(item_id: String, index: int) -> float:
+	if not ItemCatalog.is_medicine(item_id) or index < 0 or index >= party.size():
+		return 0.0
+	var mon: Dictionary = party[index]
+	var max_hp := _max_hp(mon)
+	if max_hp <= 0:
+		return 0.0
+	var fraction := float(mon.get("hp_frac", 1.0))
+	var hp := maxi(1, roundi(fraction * max_hp)) if fraction > 0.0 else 0
+	var healed_hp := ItemCatalog.healed_hp(item_id, hp, max_hp)
+	return float(healed_hp) / max_hp if healed_hp > hp else 0.0
 
 
 func _growth_of(species: String) -> String:
@@ -498,7 +654,8 @@ func _validated_members(value: Variant, version: int) -> Array:
 		var level_xp := xp_for_level(growth, level)
 		mon["level"] = level
 		var limit := maxi(level_xp, xp_for_level(growth, level + 1) - 1)
-		if version == 1 and species in ["Scorbunny", "Raboot", "Cinderace", "Grookey", "Thwackey", "Rillaboom", "Yamper", "Boltund"]:
+		var changed_curve: bool = version == 1 and species in ["Scorbunny", "Raboot", "Cinderace", "Grookey", "Thwackey", "Rillaboom", "Yamper", "Boltund"]
+		if changed_curve or (version < 3 and species in ["Seedot", "Nuzleaf"]):
 			# Preserve level and progress through the old medium-fast curve.
 			var old_start := xp_for_level("medium-fast", level)
 			var span := maxi(1, xp_for_level("medium-fast", level + 1) - old_start)

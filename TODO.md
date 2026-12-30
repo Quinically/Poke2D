@@ -1,0 +1,37 @@
+# Poke2D playtest checklist
+
+## Adventure so far
+
+- [x] Local launcher and shutdown, safe saves and recovery, persistent party and PC storage.
+- [x] Starter choice, catch errand, regional encounters, shiny variants, level-up moves, evolution, and move recall.
+- [x] Lia, the Grove Badge, earned Dynamax, trainer rewards, autosaves, berry regrowth, music and audio controls.
+- [x] Choose or decline battles and navigate menus with keyboard or mouse.
+- [x] Stabilize overlapping trees and outline an obscured character.
+- [x] Build Willowmere and Tidewatch Heights with new encounters, four opponents, a waystation, an optional cache, summit lift and Tide Badge.
+- [x] Add move-specific audio, a redesigned Fern and lab, animated rest and badge ceremonies with deliberate confirmation.
+- [x] Check journal goals, one-time prizes and the new trainer portraits in the integrated build.
+
+## Latest playtest
+
+- [x] Have the selected lead follow the player and enter battle first. Improve the walk and run cycles.
+- [x] Rework tall grass and layer moving blades behind foreground objects.
+- [x] Show interaction hints only at actionable targets.
+- [x] Check frame times separately from presentation delays.
+- [x] Match the lab, healing and celebrations to the field's pixel art.
+- [x] Harvest berries into inventory. Add buying and selling, more items and a stocked-items-only bag with icons.
+- [x] Make medicines usable and show live ball odds and capture factors.
+- [x] Improve capture anticipation, shorten battle text and group XP, level and move updates.
+- [x] Review learnsets, levels, evolution and battle mechanics. Explain deliberate differences.
+- [x] Research progression systems beyond gyms and outline how to play them here.
+- [x] Run automated checks and a rendered playthrough in disposable saves.
+- [x] Add a battle-free survey, repeatable sightings and a two-way tram at Willowmere Waystation.
+
+## Ideas to playtest next
+
+- [ ] Offer a choice between observing a sighting and approaching the featured species.
+- [ ] Add a lab puzzle that changes a path in the marsh.
+- [ ] Try a three-match rental challenge after the Tide Badge.
+- [ ] Let survey progress trigger a limited run of rare encounters.
+- [ ] Evaluate stone and alternate evolution paths for the existing roster.
+
+See [progression research](docs/PROGRESSION.md) for the reasoning and playtest goals.

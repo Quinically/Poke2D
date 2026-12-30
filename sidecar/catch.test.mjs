@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {attemptCatch, attemptFlee, createRng, modifiedA, shakeChance, statusBonus} from './catch.mjs';
+import {attemptCatch, attemptFlee, catchProbability, createRng, modifiedA, shakeChance, statusBonus} from './catch.mjs';
 
 const rate = 255; // rookidee & friends
 
@@ -55,6 +55,26 @@ test('better balls monotonically improve odds (aggregate)', () => {
   const great = rateOverSeeds(400, {...base, ball: 'great'});
   const ultra = rateOverSeeds(400, {...base, ball: 'ultra'});
   assert.ok(poke < great && great < ultra, `${poke} < ${great} < ${ultra}`);
+});
+
+test('displayed capture probability includes the same discrete shake rolls', () => {
+  const params = {rate: 120, hp: 38, maxhp: 70, ball: 'great', level: 16, status: 'brn'};
+  const shake = Math.ceil(shakeChance(modifiedA(params))) / 65536;
+  assert.equal(catchProbability(params), shake ** 4);
+  assert.equal(catchProbability({...params, ball: 'master'}), 1);
+  assert.ok(Math.abs(catchProbability(params) - rateOverSeeds(20_000, params)) < 0.02);
+});
+
+test('critical probability uses the unscaled catch value and combines both outcomes', () => {
+  const params = {rate: 190, hp: 56, maxhp: 56, ball: 'poke', level: 18, caughtSpecies: 31};
+  const a = modifiedA(params);
+  const c = Math.floor(a / 4096 * 0.5 / 6);
+  const shake = Math.ceil(shakeChance(a)) / 65536;
+  assert.ok(c > 0 && c < 256);
+  assert.equal(attemptCatch({...params, rng: (size) => size === 256 ? c - 1 : 0}).critical, true);
+  assert.equal(attemptCatch({...params, rng: (size) => size === 256 ? c : 0}).critical, false);
+  assert.equal(catchProbability(params), (c / 256) * shake + (1 - c / 256) * shake ** 4);
+  assert.ok(Math.abs(catchProbability(params) - rateOverSeeds(20_000, params)) < 0.02);
 });
 
 test('flee: much faster = often escapes turn 1; attempts raise odds', () => {

@@ -6,17 +6,16 @@
 //   statusBonus = 2.5 (sleep/freeze), 1.5 (paralysis/poison/burn), else 1
 //   shakeChance b = 65536 * (a / 1044480)^0.1875, 4 shake checks (Gen VI+ formula,
 //   unchanged through Gen VIII); caught iff all 4 pass.
-//   Critical capture: c = floor(a * dexMultiplier / 6); if rand(0..255) < c, a
+//   Critical capture: c = floor(min(a / 4096, 255) * dexMultiplier / 6); if rand(0..255) < c, a
 //   single shake check is made instead (much higher success chance).
 // Master Ball bypasses the formula (guaranteed).
 //
 // Showdown's sim has no catching (trainer battles only), so this module is
-// the authority for wild battles; the sidecar feeds the engine a hidden
-// Splash turn when an attempt fails so the wild Pokemon still attacks.
+// the authority for wild battles; a failed attempt spends the trainer's turn.
 
 export const BALL_BONUS = {poke: 1, great: 1.5, ultra: 2};
 
-// Verified via PokeAPI pokemon-species capture_rate (2026-12-28).
+// Encounter species base rates: https://bulbapedia.bulbagarden.net/wiki/List_of_Pok%C3%A9mon_by_catch_rate
 export const CATCH_RATES = {
   rookidee: 255,
   yamper: 255,
@@ -28,6 +27,16 @@ export const CATCH_RATES = {
   zigzagoon: 255,
   ralts: 235,
   seedot: 255,
+  wingull: 190,
+  beautifly: 45,
+  lombre: 120,
+  nuzleaf: 120,
+  corvisquire: 120,
+  mareanie: 190,
+  kirlia: 120,
+  linoone: 90,
+  mightyena: 127,
+  drednaw: 75,
 };
 
 export function mulberry32(seed) {
@@ -74,6 +83,22 @@ export function shakeChance(a) {
   return Math.min(65536, 65536 * Math.pow(a / 1044480, 0.1875));
 }
 
+function captureThresholds(params) {
+  const a = modifiedA(params);
+  const b = shakeChance(a);
+  const c = Math.floor(Math.min(a / 4096, 255) * criticalMultiplier(params.caughtSpecies ?? 0) / 6);
+  return {a, b, c};
+}
+
+/** Probability of catching with the same integer rolls used by attemptCatch. */
+export function catchProbability(params) {
+  if (params.ball === 'master') return 1;
+  const {b, c} = captureThresholds(params);
+  const shake = Math.ceil(b) / 65536;
+  const critical = c / 256;
+  return critical * shake + (1 - critical) * shake ** 4;
+}
+
 /**
  * Attempt one capture.
  * @returns {{caught:boolean, shakes:number, critical:boolean, a:number, master:boolean}}
@@ -84,11 +109,8 @@ export function attemptCatch({rate, hp, maxhp, ball, status, level, caughtSpecie
   if (ball === 'master') {
     return {caught: true, shakes: 4, critical: false, a: Infinity, master: true};
   }
-  const a = modifiedA({rate, hp, maxhp, ball, status, level, difficulty});
-  const b = shakeChance(a);
-
-  const critC = Math.floor((a * criticalMultiplier(caughtSpecies)) / 6);
-  const critical = rng(256) < critC;
+  const {a, b, c} = captureThresholds({rate, hp, maxhp, ball, status, level, caughtSpecies, difficulty});
+  const critical = rng(256) < c;
   if (critical) {
     const caught = rng(65536) < b;
     return {caught, shakes: caught ? 1 : 0, critical: true, a, master: false};

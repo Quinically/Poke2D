@@ -74,6 +74,18 @@ func click(prefix: String) -> void:
 		return
 	check(false, "No enabled button: " + prefix)
 
+func rest() -> void:
+	await tap(KEY_E)
+	check(current_scene.rest_open, "healing animation starts")
+	await create_timer(1.1).timeout
+	await capture("rest")
+	for frame in 180:
+		if not current_scene.rest_open:
+			return
+		await physics_frame
+	check(false, "healing animation did not end")
+
+
 func talk() -> void:
 	await tap(KEY_E)
 	check(current_scene.dialogue_open, "Could not talk at %s" % current_scene.player_tile)
@@ -88,8 +100,11 @@ func dismiss() -> void:
 
 func capture(label: String) -> void:
 	if DisplayServer.get_name() != "headless":
-		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png(OS.get_environment("XDG_DATA_HOME") + "/" + label + ".png")
+		# A minimized window can suppress automatic frame_post_draw signals.
+		await process_frame
+		RenderingServer.force_draw(false)
+		var path := OS.get_environment("XDG_DATA_HOME") + "/" + label + ".png"
+		check(root.get_texture().get_image().save_png(path) == OK, "Save " + label)
 
 func start_grass_battle() -> void:
 	seed(136)
@@ -98,7 +113,15 @@ func start_grass_battle() -> void:
 			break
 		await walk(KEY_RIGHT if attempt % 2 == 0 else KEY_LEFT, 22 if attempt % 2 == 0 else 16)
 	check(current_scene.encounter_pending and current_scene.grass_time >= 2.5, "grass timing")
-	await scene_changed
+	for frame in 80:
+		if current_scene.offer_open:
+			break
+		await physics_frame
+	check(current_scene.offer_open and state.pending_wild.is_empty(), "Preview wild encounter before committing")
+	await capture("wild-offer")
+	await tap(KEY_ENTER)
+	if not current_scene or current_scene.name != "Battle":
+		await scene_changed
 	check(current_scene.name == "Battle", "wild scene")
 
 func run() -> void:
@@ -161,11 +184,20 @@ func run() -> void:
 	await walk(KEY_UP, 26)
 	await walk(KEY_LEFT, 3)
 	await tap(KEY_UP)
-	await talk()
+	await rest()
 	await walk(KEY_RIGHT, 8)
 	await walk(KEY_DOWN, 35)
 	await tap(KEY_RIGHT)
 	await talk()
+	check(current_scene.offer_open, "Lia waits for consent")
+	await tap(KEY_DOWN)
+	await tap(KEY_ENTER)
+	check(not current_scene.offer_open and state.pending_trainer.is_empty(), "Decline Lia with arrows")
+	await talk()
+	await capture("trainer-offer")
+	await tap(KEY_RIGHT)
+	await tap(KEY_LEFT)
+	await tap(KEY_ENTER)
 	if not current_scene or current_scene.name != "Battle":
 		await scene_changed
 	await battle(false, "trainer")
@@ -180,7 +212,7 @@ func run() -> void:
 		await walk(KEY_DOWN, 26)
 	await walk(KEY_LEFT, 3)
 	await tap(KEY_UP)
-	await talk()
+	await rest()
 	for member in state.party:
 		check(member.hp_frac == 1.0, "home healing")
 	await tap(KEY_ESCAPE)
@@ -255,6 +287,7 @@ func battle(catching: bool, screenshot := "") -> void:
 				checked_moves = true
 			if catching:
 				await click("BAG")
+				await capture("battle-bag")
 				await click("Poké Ball")
 			elif current_scene.move_buttons[2].visible and current_scene.move_buttons[2].text.begins_with("Ember"):
 				await click("Ember")

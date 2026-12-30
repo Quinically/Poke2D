@@ -8,6 +8,11 @@ var _failures := 0
 
 func _initialize() -> void:
 	var progression: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(PROGRESSION_PATH))
+	var wild := {"species": "Ralts", "level": 4, "moves": ["Disarming Voice", "Confusion"]}
+	var early := MoveTutor.encounter_moves(wild, progression)
+	_expect("Confusion" not in early and "Disarming Voice" in early, "Wild encounters exclude future moves")
+	wild.level = 6
+	_expect("Confusion" in MoveTutor.encounter_moves(wild, progression), "Scaled wild Pokémon learn unlocked moves")
 	_test_available(progression)
 	_test_teach(progression)
 	_test_starters_learn_at_level_six(progression)

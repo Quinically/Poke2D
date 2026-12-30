@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {test} from 'node:test';
 import {createSidecarServer} from './server.mjs';
+import {catchProbability} from './catch.mjs';
 
 async function connect(t) {
   const server = createSidecarServer().listen(0, '127.0.0.1');
@@ -132,6 +133,29 @@ test('a failed catch while taunted spends the turn without using a real move', a
   assert.ok(events.some((event) => event.seq > failure.seq && event.type === 'turn'));
 });
 
+test('wild requests show live catch odds by ball with the species and badge modifiers', async (t) => {
+  const request = await connect(t);
+  const player = [set('Pikachu', ['Nuzzle'], {level: 8})];
+  const enemy = set('Wingull', ['Splash'], {level: 11});
+  const wild = await start(request, player, enemy, {wild: true});
+  const badge = await start(request, player, enemy, {wild: true, hasFirstBadge: true});
+  const initial = (await wild.readRequest()).catchOdds;
+  assert.deepEqual(Object.keys(initial), ['poke', 'great', 'ultra', 'master']);
+  assert.ok(initial.poke < initial.great && initial.great < initial.ultra);
+  assert.equal(initial.master, 1);
+  assert.ok((await badge.readRequest()).catchOdds.poke > initial.poke);
+  await wild.choice({type: 'move', move: 1});
+  const {events} = await wild.read();
+  const damage = events.find((event) => event.type === 'damage' && event.target.startsWith('p2'));
+  assert.ok(damage && damage.hp > 0 && damage.hp < damage.maxhp);
+  assert.ok(events.some((event) => event.type === 'status' && event.target.startsWith('p2') && event.status === 'par'));
+  const odds = lastRequest(events).catchOdds;
+  assert.ok(odds.poke > initial.poke);
+  assert.equal(odds.poke, catchProbability({ball: 'poke', rate: 190, level: 11, hp: damage.hp,
+    maxhp: damage.maxhp, status: 'par', difficulty: 410 / 4096}));
+  assert.deepEqual((await wild.readRequest()).catchOdds, odds);
+});
+
 test('a caught Pokémon yields one terminal result and keeps original party HP', async (t) => {
   const request = await connect(t);
   const battle = await start(request, [
@@ -163,4 +187,42 @@ test('a fully fainted party immediately loses with zero HP in every slot', async
   const result = events.find((event) => event.type === 'win');
   assert.equal(result.winner, 'Rival');
   assert.deepEqual(result.party_hp, [0]);
+});
+
+test('medicine respects original slots, uses one turn and only consumes on success', async t => {
+  const request = await connect(t);
+  const battle = await start(request, [
+    set('Wooloo', ['Growl']), set('Arcanine', ['Growl'], {hp_frac: 0.25}),
+  ], passiveFoe, {medicine: {potion: 1, super_potion: 1}});
+  const use = (item, partyIndex) => battle.choice({type: 'medicine', item, partyIndex});
+  const before = await battle.readRequest();
+  await use('potion', 0);
+  assert.deepEqual(await battle.readRequest(), before);
+  await use('potion', 1);
+  await use('potion', 1);
+  await battle.choice({type: 'switch', index: 2});
+  await use('super_potion', 1);
+  const {events} = await battle.read();
+  const items = events.filter(e => e.type === 'medicine');
+  assert.deepEqual(items.map(e => [e.partyIndex, e.active, e.restored]), [[1, false, 20], [1, true, 60]]);
+  assert.equal(events.filter(e => e.type === 'move' && e.side === 'p2').length, 3);
+  assert.equal(events.filter(e => e.type === 'error').length, 2);
+  assert.equal(parseInt(lastRequest(events).side.pokemon[0].condition), items[1].hp);
+});
+
+test('Revive restores a fainted bench slot and it can switch back into play', async t => {
+  const request = await connect(t);
+  const battle = await start(request, [
+    set('Pikachu', ['Growl'], {level: 1}), set('Arcanine', ['Growl'], {level: 100}),
+  ], set('Wooloo', ['Tackle'], {level: 15}), {medicine: {revive: 1}});
+  await battle.choice({type: 'move', move: 1});
+  await battle.choice({type: 'switch', index: 2});
+  await battle.choice({type: 'medicine', item: 'revive', partyIndex: 0});
+  const {events} = await battle.read();
+  const item = events.find(e => e.type === 'medicine');
+  assert.ok(item);
+  assert.equal(item.hp, Math.floor(item.maxhp / 2));
+  assert.equal(parseInt(lastRequest(events).side.pokemon[1].condition), item.hp);
+  await battle.choice({type: 'switch', index: 2});
+  assert.equal((await battle.read()).events.filter(e => e.type === 'switch' && e.side === 'p1').at(-1).species, 'Pikachu');
 });

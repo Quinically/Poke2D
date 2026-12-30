@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## Shared by the field menu and the terminal inside the lab.
 const Tutor := preload("res://state/move_tutor.gd")
+const MenuNav := preload("res://state/menu_navigation.gd")
 const INK := Color("18343c")
 const TEAL := Color("15766a")
 const PAPER := Color("fff9e9")
@@ -29,15 +30,16 @@ func _ready() -> void:
 	_refresh()
 
 func _input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
-		get_viewport().set_input_as_handled()
-		_back()
+	if not is_queued_for_deletion():
+		MenuNav.handle_key(event, column, _back)
 
 func _back() -> void:
-	if choosing_move:
-		choosing_move = false
+	if not replacing.is_empty():
 		replacing = ""
 		_refresh()
+	elif choosing_move:
+		choosing_move = false
+		_refresh("learn")
 	else:
 		queue_free()
 
@@ -72,6 +74,7 @@ func _button(parent: Control, title: String, action: Callable, active := false) 
 	button.add_theme_color_override("font_disabled_color", Color("657377"))
 	for state in ["hover", "pressed", "focus", "hover_pressed"]:
 		button.add_theme_color_override("font_" + state + "_color", INK if state != "focus" or not active else Color.WHITE)
+	MenuNav.style_button(button, Color("ffcb63") if active else TEAL)
 	button.pressed.connect(action)
 	parent.add_child(button)
 	return button
@@ -89,7 +92,7 @@ func _list(parent: Control, width: int) -> VBoxContainer:
 	parent.add_child(list)
 	return list
 
-func _refresh() -> void:
+func _refresh(focus_area := "team") -> void:
 	for child in column.get_children():
 		column.remove_child(child)
 		child.queue_free()
@@ -99,6 +102,7 @@ func _refresh() -> void:
 	_button(head, "Back   [Esc]", _back).size_flags_horizontal = Control.SIZE_SHRINK_END
 	if GameState.party.is_empty():
 		_label(column, "Meet the professor outside the lab to choose your first partner.")
+		MenuNav.focus_first(column)
 		return
 	selected = clampi(selected, 0, GameState.party.size() - 1)
 	stored = clampi(stored, 0, maxi(GameState.storage.size() - 1, 0))
@@ -108,18 +112,26 @@ func _refresh() -> void:
 	var left := _list(main, 308)
 	var middle := _list(main, 432)
 	var right := _list(main, 316)
-	_roster(left, GameState.party, false)
+	var team_button := _roster(left, GameState.party, false)
 	var mon: Dictionary = GameState.party[selected]
+	var move_button: Button
 	if choosing_move:
-		_move_list(middle, mon)
+		move_button = _move_list(middle, mon)
 	else:
-		_details(middle, mon)
-	_roster(right, GameState.storage, true)
+		move_button = _details(middle, mon)
+	var storage_button := _roster(right, GameState.storage, true)
 	_label(column, message if message != "" else "Select a party member and a stored Pokémon to swap them.")
 	message = ""
+	var focus := team_button
+	if choosing_move or focus_area == "learn":
+		focus = move_button
+	elif focus_area == "storage" and storage_button != null:
+		focus = storage_button
+	MenuNav.focus_first(column, focus)
 
-func _roster(list: Control, members: Array, box: bool) -> void:
+func _roster(list: Control, members: Array, box: bool) -> Button:
 	var first := box_page * 6 if box else 0
+	var selected_button: Button
 	_label(list, ("Storage   ·   %d" % members.size()) if box else ("Team   ·   %d / 6" % members.size()), 22)
 	for i in range(first, mini(first + 6, members.size())):
 		var mon: Dictionary = members[i]
@@ -127,11 +139,13 @@ func _roster(list: Control, members: Array, box: bool) -> void:
 		var button := _button(list, text, _select.bind(i, box), i == (stored if box else selected))
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.custom_minimum_size.y = 50
+		if i == (stored if box else selected):
+			selected_button = button
 	if not box:
-		return
+		return selected_button
 	if members.is_empty():
 		_label(list, "Your next catch goes here\nwhen the team is full.")
-		return
+		return null
 	if members.size() > 6:
 		var pages := _row(list)
 		_button(pages, "Previous", _select.bind(first - 6, true)).disabled = first == 0
@@ -139,6 +153,7 @@ func _roster(list: Control, members: Array, box: bool) -> void:
 	var actions := _row(list)
 	_button(actions, "Withdraw", _act.bind("withdraw")).disabled = GameState.party.size() >= 6
 	_button(actions, "Swap", _act.bind("swap"))
+	return selected_button
 
 func _select(index: int, box: bool) -> void:
 	if box:
@@ -147,9 +162,9 @@ func _select(index: int, box: bool) -> void:
 		selected = index
 	choosing_move = false
 	replacing = ""
-	_refresh()
+	_refresh("storage" if box else "team")
 
-func _details(list: Control, mon: Dictionary) -> void:
+func _details(list: Control, mon: Dictionary) -> Button:
 	var image := TextureRect.new()
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -168,7 +183,7 @@ func _details(list: Control, mon: Dictionary) -> void:
 	_button(row, "Lead", _act.bind("lead")).disabled = selected == 0 or mon.hp_frac <= 0
 	_button(row, "Deposit", _act.bind("deposit")).disabled = GameState.party.size() == 1
 	_button(row, "Potion", _act.bind("potion")).disabled = GameState.potions == 0 or mon.hp_frac <= 0 or mon.hp_frac >= 1
-	_button(list, "Learn moves", _act.bind("learn"))
+	return _button(list, "Learn moves", _act.bind("learn"))
 
 static func sprite_path(species: String, shiny: bool, back := false) -> String:
 	var folder := "back" if back else "front"
@@ -201,12 +216,13 @@ func _act(action: String) -> void:
 			choosing_move = true
 	if not ok:
 		message = "Keep at least one healthy member in your party."
-	_refresh()
+	_refresh("storage" if action in ["deposit", "swap"] else "team")
 
-func _move_list(list: Control, mon: Dictionary) -> void:
+func _move_list(list: Control, mon: Dictionary) -> Button:
 	_label(list, "Learn a move" if replacing == "" else "Replace a move with " + replacing, 20)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size.y = 328
+	scroll.follow_focus = true
 	list.add_child(scroll)
 	var choices := _list(scroll, 390)
 	if replacing == "":
@@ -217,7 +233,9 @@ func _move_list(list: Control, mon: Dictionary) -> void:
 	else:
 		for slot in mon.moves.size():
 			_button(choices, mon.moves[slot], _learn.bind(replacing, slot))
-	_button(list, "Cancel", _back)
+	var cancel_button := _button(list, "Cancel", _back)
+	var first_move := choices.get_child(0) as Button if choices.get_child_count() > 0 else null
+	return first_move if first_move != null else cancel_button
 
 func _learn(move: String, slot: int) -> void:
 	var mon: Dictionary = GameState.party[selected]
@@ -227,4 +245,5 @@ func _learn(move: String, slot: int) -> void:
 		return
 	if Tutor.teach(mon, GameState.progression, move, slot):
 		message = "%s learned %s!" % [mon.species, move]
+	replacing = ""
 	_back()

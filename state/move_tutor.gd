@@ -75,3 +75,20 @@ static func _moves_at_levels(
 		if level >= first_level and level <= last_level:
 			moves.append(String(entry[1]))
 	return moves
+
+
+## Encounter tables supply preferred moves. Only equip moves the species
+## can have learned at its current level, then fill from recent level-ups.
+static func encounter_moves(mon: Dictionary, progression: Dictionary) -> Array[String]:
+	var eligible := _moves_at_levels(mon.species, progression, 0, int(mon.level))
+	var result: Array[String] = []
+	for move: String in mon.moves:
+		if eligible.has(move) and not result.has(move):
+			result.append(move)
+	eligible.reverse()
+	for move in eligible:
+		if result.size() == MAX_MOVES:
+			break
+		if not result.has(move):
+			result.append(move)
+	return result

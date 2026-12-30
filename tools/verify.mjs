@@ -17,7 +17,11 @@ async function run(command, args, marker, checkEnv = env) {
   console.log('Checking', args.join(' '));
   const child = spawn(command, args, {env: checkEnv, timeout: 180_000});
   let output = '';
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { output += data; });
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', data => {
+    output += data;
+    // A failed SceneTree coroutine can leave Godot waiting forever.
+    if (data.toString().includes('SCRIPT ERROR:')) child.kill();
+  });
   const [code] = await once(child, 'close');
   if (code !== 0 || !output.includes(marker) || /SCRIPT ERROR|Parse Error|Failed to load|JOURNEY FAIL|^ERROR:/m.test(output)) {
     throw new Error(`${args.join(' ')} failed (exit ${code})\n${output}`);
@@ -44,6 +48,12 @@ try {
       await godot(['--fixed-fps', '60', ...scene, '--', '--' + name + '-test'], name.toUpperCase() + 'TEST PASS');
     }
     await isolatedGodot('field_test', 'FIELD PASS');
+    await isolatedGodot('walking_test', 'WALKING PASS');
+    await isolatedGodot('economy_test', 'ECONOMY PASS');
+    await isolatedGodot('navigation_test', 'NAVIGATION PASS');
+    await isolatedGodot('journal_test', 'JOURNAL PASS');
+    await isolatedGodot('frontier_test', 'FRONTIER PASS');
+    await isolatedGodot('survey_test', 'SURVEY PASS');
   }
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -64,6 +74,7 @@ try {
   if (!journeyOnly) {
     await isolatedGodot('gym_test', 'GYM PASS');
     await isolatedGodot('gym_battle', 'GYM BATTLE PASS');
+    await isolatedGodot('summit_battle', 'SUMMIT PASS');
   }
   await new Promise(resolve => server.close(resolve));
   if (!gymOnly) await godot(['--script', 'res://tests/recovery.gd', '--', '--test-battle'], 'RECOVERY PASS');

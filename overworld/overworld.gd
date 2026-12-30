@@ -3,7 +3,8 @@ extends Node2D
 
 const TILE := 32
 const COLS := 48
-const ROWS := 40
+const Frontier := preload("res://overworld/frontier.gd")
+const ROWS := Frontier.ROWS
 const WALK_TIME := 0.16
 const RUN_TIME := 0.09
 const SPAWN := Vector2i(8, 13)
@@ -18,8 +19,17 @@ const HOME_DOOR := Vector2i(3, 25)
 const EXIT_SIGN := Vector2i(9, 29)  # south gate to Route 1
 const TRAINER_TILE := Vector2i(9, 35)  # Picnicker Lia, east of the Route 1 path
 const BERRY_BUSHES := [Vector2i(25, 8), Vector2i(36, 13)]  # existing town bushes
-const BERRY_REWARD := 150
 const BERRY_REGROW_BATTLES := 3
+const PLAYER_OUTLINE_WIDTH := 2
+const PLAYER_OUTLINE_INNER := Color("fff1bb")
+const PLAYER_OUTLINE_OUTER := Color("202d2b")
+const MenuNav := preload("res://state/menu_navigation.gd")
+const WalkingPose := preload("res://overworld/walking_pose.gd")
+const FieldCompanion := preload("res://overworld/field_companion.gd")
+const FieldGrass := preload("res://overworld/field_grass.gd")
+const FieldGround := preload("res://overworld/field_ground.gd")
+const ItemCatalog := preload("res://state/item_catalog.gd")
+const ItemPanel := preload("res://overworld/item_panel.gd")
 
 var tiles: Array = []  # Array of PackedStringArray, tiles[y][x]
 var interactables: Dictionary = {}
@@ -30,11 +40,13 @@ var player_pos := Vector2.ZERO  # feet pixel position
 var facing_dir := Vector2i(0, 1)
 var moving := false
 var is_moving_free := false
-var walk_dist := 0.0
 var encounter_pending := false
-var walk_frame := 0
-var anim_acc := 0.0
-var prev_on_grass := false
+var _walk_phase := 0.0
+var _running := false
+var _last_player_pos := Vector2.ZERO
+var _companion := FieldCompanion.new()
+var _field_grass := FieldGrass.new()
+var _field_ground: FieldGround
 var grass_time := 0.0  # seconds spent in tall grass (encounters need >= 2.5)
 var grass_out_time := 0.0  # seconds since leaving grass; >0.5 resets grass_time
 var grass_rustle_until := 0
@@ -43,16 +55,19 @@ var grace_steps := 4
 var hud_layer: CanvasLayer
 var money_label: Label
 var hint: Label
-var shop_panel: PanelContainer
-var shop_money_label: Label
-var shop_row_labels: Array = []
+var shop_panel: ItemPanel
 var shop_open := false
 var starter_panel: PanelContainer
 var starter_open := false
 var pause_panel: PanelContainer
 var pause_body: Label
+var pause_party_button: Button
+var pause_bag_button: Button
 var pause_open := false
+var offer_open := false
+var rest_open := false
 var prev_escape := false
+var wait_for_movement_release := false
 var minimap_rect: TextureRect
 var dialogue_open := false
 var dialogue_callback: Callable
@@ -74,16 +89,24 @@ var camera: Camera2D
 var walk_test_running := false
 var prev_interact := false
 var log_file: FileAccess
+var _sprite_masks: Dictionary[Texture2D, BitMap] = {}
+var _player_outlines: Dictionary[Texture2D, Texture2D] = {}
 
 
 func _ready() -> void:
 	_load_textures()
 	_build_map()
+	_field_ground = FieldGround.new()
+	_field_ground.name = "Ground"
+	add_child(_field_ground)
+	_field_ground.build(tiles, COLS, tex, _field_grass, _tile_hash, _tallgrass_mask)
 	player_tile = GameState.return_tile if _is_walkable(GameState.return_tile) else SPAWN
 	if not GameState.party.is_empty() and not GameState.has_usable_party():
 		GameState.heal_party()
 		player_tile = SPAWN
 	player_pos = _tile_to_feet(player_tile)
+	_last_player_pos = player_pos
+	_companion.reset(player_pos)
 
 	camera = $Camera2D
 	camera.position = player_pos
@@ -91,6 +114,8 @@ func _ready() -> void:
 	camera.limit_top = 0
 	camera.limit_right = COLS * TILE
 	camera.limit_bottom = ROWS * TILE
+	camera.reset_smoothing()
+	camera.force_update_scroll()
 
 	_build_dialogue_ui()
 	_open_log()
@@ -130,15 +155,10 @@ func _olog(msg: String) -> void:
 
 
 func _load_textures() -> void:
-	for name in ["grass", "grass2", "flower", "path", "water0", "water1", "tallgrass",
-			"tallgrass_fg", "tallgrass2", "tallgrass3", "tallgrass4", "tree", "tree2", "tree3", "bush", "rock", "fence", "sign", "house", "shop", "house_big", "shop_big",
-			"prof_down_0", "prof_down_1",
-			"player_down_0", "player_down_1", "player_up_0", "player_up_1",
-			"player_side_0", "player_side_1", "player_left_0", "player_left_1",
-			"npc_down_0", "npc_down_1"]:
+	for name in ["grass", "grass2", "flower", "path", "water0", "water1",
+			"tree", "tree2", "tree3", "bush", "rock", "fence", "sign", "house", "shop_big", "house_big",
+			"prof_down_0", "prof_down_1", "npc_down_0", "npc_down_1"]:
 		tex[name] = load("res://assets/overworld/%s.png" % name)
-	for mask in range(16):
-		tex["tallgrass_edge_%d" % mask] = load("res://assets/overworld/tallgrass_edge_%d.png" % mask)
 
 
 # --------------------------------------------------------------------------
@@ -167,7 +187,7 @@ func _build_map() -> void:
 	# Border forest (the south path gap at x=8 is carved below).
 	for x in range(COLS):
 		_set_tile(x, 0, "T")
-		_set_tile(x, ROWS - 1, "T")
+		_set_tile(x, Frontier.START_ROW - 1, "T")
 	for y in range(ROWS):
 		_set_tile(0, y, "T")
 		_set_tile(COLS - 1, y, "T")
@@ -185,7 +205,7 @@ func _build_map() -> void:
 		for xx in range(37, 46):
 			if tiles[yy][xx] == ".":
 				_set_tile(xx, yy, "s")
-	_set_rect(8, 8, 1, ROWS - 8, "p")      # vertical path (house -> south exit -> Route 1)
+	_set_rect(8, 8, 1, Frontier.START_ROW - 8, "p")  # house -> south exit -> Route 1
 	_set_rect(3, 20, 42, 1, "p")           # horizontal path
 	# tonal grass patches (darker grass texture clusters)
 	_set_rect(18, 15, 3, 2, "d")
@@ -226,6 +246,7 @@ func _build_map() -> void:
 		_set_tile(r.x, r.y, "r")
 	for b in [Vector2i(6, 32), Vector2i(21, 37)]:
 		_set_tile(b.x, b.y, "B")
+	Frontier.build(tiles, COLS)
 
 	interactables = {
 		SIGN_TILE: {"lines": [
@@ -250,7 +271,7 @@ func _is_walkable(t: Vector2i) -> bool:
 	if (on_building and t != LAB_DOOR and t != SHOP_DOOR and t != HOME_DOOR) \
 			or t == SIGN_TILE or t == NPC_TILE or t == EXIT_SIGN or t == TRAINER_TILE:
 		return false
-	return _char_at(t) in [".", ",", "p", "g", "s", "d"]
+	return not Frontier.blocks(t) and _char_at(t) in [".", ",", "p", "g", "s", "d", "b", "c", "a"]
 
 
 func _tile_to_feet(t: Vector2i) -> Vector2:
@@ -333,7 +354,7 @@ func _build_dialogue_ui() -> void:
 	_build_shop_ui(layer)
 	_build_starter_ui(layer)
 
-	# Minimap (top-left): whole 48x40 map scaled down, player dot tracks steps
+	# Use separate town and frontier views so paths stay readable.
 	var minimap_panel := PanelContainer.new()
 	minimap_panel.position = Vector2(16, 16)
 	minimap_panel.size = Vector2(160, 140)
@@ -341,7 +362,7 @@ func _build_dialogue_ui() -> void:
 	layer.add_child(minimap_panel)
 	minimap_rect = TextureRect.new()
 	minimap_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	minimap_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	minimap_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	minimap_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	minimap_rect.custom_minimum_size = Vector2(144, 120)
 	minimap_panel.add_child(minimap_rect)
@@ -357,22 +378,26 @@ func _build_dialogue_ui() -> void:
 
 
 func _update_minimap() -> void:
-	var img := Image.create(COLS, ROWS, false, Image.FORMAT_RGB8)
+	var view_top := Frontier.START_ROW if player_tile.y >= Frontier.START_ROW else 0
+	var view_end := ROWS if view_top > 0 else Frontier.START_ROW
+	var img := Image.create(COLS, view_end - view_top, false, Image.FORMAT_RGB8)
 	var colors := {
 		".": Color(0.46, 0.78, 0.49), ",": Color(0.59, 0.82, 0.55), "p": Color(0.87, 0.78, 0.59),
 		"g": Color(0.18, 0.39, 0.19), "w": Color(0.23, 0.46, 0.77), "T": Color(0.13, 0.31, 0.14),
 		"B": Color(0.23, 0.49, 0.23), "r": Color(0.59, 0.59, 0.62), "F": Color(0.55, 0.38, 0.24),
 		"d": Color(0.36, 0.62, 0.40), "s": Color(0.87, 0.78, 0.59),
 	}
-	for y in range(ROWS):
+	for y in range(view_top, view_end):
 		for x in range(COLS):
-			img.set_pixel(x, y, colors.get(_char_at(Vector2i(x, y)), Color(0.46, 0.78, 0.49)))
+			var tile := Vector2i(x, y)
+			var ch := _char_at(tile)
+			img.set_pixel(x, y - view_top, Frontier.minimap_color(tile, ch, colors.get(ch, Color(0.46, 0.78, 0.49))))
 	for rect in [HOUSE_RECT, SHOP_RECT, HOME_RECT]:
 		for yy in range(rect.position.y, rect.position.y + rect.size.y):
 			for xx in range(rect.position.x, rect.position.x + rect.size.x):
-				if xx >= 0 and yy >= 0 and xx < COLS and yy < ROWS:
-					img.set_pixel(xx, yy, Color(0.85, 0.55, 0.42))
-	img.set_pixel(player_tile.x, player_tile.y, Color(1.0, 0.95, 0.45))
+				if xx >= 0 and yy >= view_top and xx < COLS and yy < view_end:
+					img.set_pixel(xx, yy - view_top, Color(0.85, 0.55, 0.42))
+	img.set_pixel(player_tile.x, player_tile.y - view_top, Color(1.0, 0.95, 0.45))
 	minimap_rect.texture = ImageTexture.create_from_image(img)
 
 
@@ -380,9 +405,9 @@ func _menu_button(text: String, color := Color("f5efda")) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.add_theme_font_size_override("font_size", 20)
-	for mode in ["normal", "hover", "pressed", "disabled", "hover_pressed", "focus"]:
+	for mode in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
 		var tint := color
-		if mode in ["hover", "focus"]:
+		if mode == "hover":
 			tint = color.lerp(Color("ffcc69"), 0.45)
 		elif mode in ["pressed", "hover_pressed"]:
 			tint = Color("fdb954")
@@ -395,13 +420,15 @@ func _menu_button(text: String, color := Color("f5efda")) -> Button:
 		button.add_theme_stylebox_override(mode, style)
 		var key: String = "font_color" if mode == "normal" else "font_" + mode + "_color"
 		button.add_theme_color_override(key, Color("657268") if mode == "disabled" else Color("173735"))
+	button.add_theme_color_override("font_focus_color", Color("173735"))
+	MenuNav.style_button(button)
 	return button
 
 
 func _build_pause_ui(layer: CanvasLayer) -> void:
 	pause_panel = PanelContainer.new()
-	pause_panel.position = Vector2(370, 60)
-	pause_panel.size = Vector2(540, 600)
+	pause_panel.position = Vector2(352, 40)
+	pause_panel.size = Vector2(576, 640)
 	pause_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.98, 0.97, 0.94, 0.98)))
 	pause_panel.visible = false
 	layer.add_child(pause_panel)
@@ -417,20 +444,24 @@ func _build_pause_ui(layer: CanvasLayer) -> void:
 	pause_body.add_theme_font_size_override("font_size", 20)
 	pause_body.add_theme_color_override("font_color", Color(0.12, 0.12, 0.16))
 	pause_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	pause_body.custom_minimum_size = Vector2(0, 264)
+	pause_body.custom_minimum_size = Vector2(0, 245)
 	pause_body.text = _pause_text()
 	vbox.add_child(pause_body)
 	GameAudio.settings_changed.connect(func() -> void:
 		if pause_open:
 			pause_body.text = _pause_text()
 	)
-	for spec in [["Resume", "_close_pause"], ["Party & PC", "_show_party_summary"], ["Bag", "_show_bag_summary"], ["Save", "_do_save"]]:
+	for spec in [["Resume", "_close_pause"], ["Party & PC", "_show_party_summary"], ["Bag", "_show_bag_summary"], ["Field Journal", "_show_journal"], ["Save", "_do_save"]]:
 		var b := _menu_button(String(spec[0]), Color("d2eee3") if spec[0] == "Save" else Color.WHITE)
 		b.custom_minimum_size = Vector2(0, 44)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 20)
 		b.pressed.connect(Callable(self, String(spec[1])))
 		vbox.add_child(b)
+		if spec[1] == "_show_party_summary":
+			pause_party_button = b
+		elif spec[1] == "_show_bag_summary":
+			pause_bag_button = b
 
 
 func _escape_pressed() -> bool:
@@ -445,12 +476,14 @@ func _open_pause() -> void:
 	pause_open = true
 	pause_panel.visible = true
 	pause_body.text = _pause_text()
+	MenuNav.focus_first(pause_panel)
 
 
 func _close_pause() -> void:
 	_confirm()
 	pause_open = false
 	pause_panel.visible = false
+	_latch_menu_input()
 
 
 func _confirm() -> void:
@@ -464,14 +497,16 @@ func _autosave(reason: String) -> void:
 
 
 func _pause_text() -> String:
-	var badge := "Earned" if GameState.has_first_badge else "0/1"
+	var badge := "Grove" if GameState.has_first_badge else "0/2"
+	if Frontier.SUMMIT_LEADER in GameState.defeated_trainers:
+		badge = "Grove + Tide"
 	var band := "Ready" if GameState.dynamax_unlocked else "Locked"
 	var music := "On" if GameAudio.music_enabled else "Off"
 	var sound := "Muted" if GameAudio.muted else "On"
 	return "\n".join([
 		_objective(),
 		"",
-		"Grove Badge: %s   ·   Dynamax Band: %s" % [badge, band],
+		"Badges: %s   ·   Dynamax Band: %s" % [badge, band],
 		"F7 Music: %s   ·   F8 Sound: %s" % [music, sound],
 		"",
 		"WASD / arrows  ·  Shift to run",
@@ -489,7 +524,7 @@ func _objective() -> String:
 	if GameState.quest_stage < 3:
 		return "Catch a wild Pokémon in the tall grass east of the lab, then report to Professor Hawthorne."
 	if GameState.has_first_badge:
-		return "Grove Badge earned! Rematch Lia (Route 1) or Leader Fern (lab), or harvest berries in town."
+		return Frontier.objective()
 	if GameState.defeated_trainers.has("lia_route1"):
 		return "Enter the lab and challenge Gym Leader Fern for the Grove Badge."
 	return "Head south to Route 1 and challenge Picnicker Lia. Train in the grass first if you need more moves."
@@ -515,13 +550,16 @@ func _gather_berries(tile: Vector2i) -> void:
 		var remaining := BERRY_REGROW_BATTLES - (GameState.battles_completed - _berry_last_harvest(tile))
 		_show_dialogue(["The berries need a little longer. Finish %d more battle%s to pick them again." % [remaining, "s" if remaining != 1 else ""]])
 		return
+	if not GameState.add_item("berry"):
+		_show_dialogue(["Your bag is full."])
+		return
 	GameState.harvests[_berry_key(tile)] = GameState.battles_completed
-	GameState.money += BERRY_REWARD
-	_refresh_money()
 	_confirm()
 	_autosave("berry harvest")
-	_olog("harvested berries at %s (+₽%d, battles=%d)" % [str(tile), BERRY_REWARD, GameState.battles_completed])
-	_show_dialogue(["You picked a handful of ripe berries and sold them for ₽%d. This bush will regrow after 3 completed battles." % BERRY_REWARD])
+	_olog("harvested a berry at %s (battles=%d)" % [str(tile), GameState.battles_completed])
+	_show_dialogue(["You put a Ripe Berry in your Bag. The Mart buys them for ₽%d. This bush will regrow after %d completed battles." % [
+		ItemCatalog.sale_price("berry"), BERRY_REGROW_BATTLES,
+	]])
 
 
 func _show_party_summary() -> void:
@@ -533,20 +571,36 @@ func _show_party_summary() -> void:
 	var panel := preload("res://overworld/party_panel.gd").new()
 	hud_layer.add_child(panel)
 	panel.tree_exited.connect(func() -> void:
-		prev_escape = Input.is_key_pressed(KEY_ESCAPE)
+		if not is_inside_tree():
+			return
+		_latch_menu_input()
 		pause_panel.show()
+		MenuNav.focus_first(pause_panel, pause_party_button)
 		_autosave("closing Party & PC")
+	)
+
+
+func _show_journal() -> void:
+	_confirm()
+	var source := get_viewport().gui_get_focus_owner() as BaseButton
+	pause_panel.hide()
+	var journal := preload("res://overworld/field_journal.gd").new()
+	add_child(journal)
+	journal.prize_claimed.connect(_autosave.bind("claiming journal prize"))
+	journal.tree_exited.connect(func() -> void:
+		if not is_inside_tree():
+			return
+		_latch_menu_input()
+		pause_panel.show()
+		MenuNav.focus_first(pause_panel, source)
+		_autosave("closing journal")
 	)
 
 
 func _show_bag_summary() -> void:
 	_confirm()
-	var names := {"poke": "Poké Ball", "great": "Great Ball", "ultra": "Ultra Ball", "master": "Master Ball"}
-	var lines: Array = ["Potions ×%d   ·   Use via Party & PC" % GameState.potions]
-	for ball in ["poke", "great", "ultra", "master"]:
-		lines.append("%s x%d" % [names[ball], int(GameState.ball_counts.get(ball, 0))])
-	pause_body.text = "\n".join(lines)
-
+	pause_panel.hide()
+	shop_panel.open_bag()
 
 func _do_save() -> void:
 	GameState.return_tile = player_tile
@@ -558,92 +612,38 @@ func _do_save() -> void:
 func _refresh_money() -> void:
 	if money_label != null:
 		money_label.text = "₽ %d" % GameState.money
-	if shop_money_label != null:
-		shop_money_label.text = "₽ %d" % GameState.money
 
 
 func _build_shop_ui(layer: CanvasLayer) -> void:
-	shop_panel = PanelContainer.new()
-	shop_panel.position = Vector2(380, 140)
-	shop_panel.size = Vector2(520, 430)
-	shop_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.98, 0.97, 0.94, 0.98)))
-	shop_panel.visible = false
+	shop_panel = ItemPanel.new()
+	shop_panel.hide()
+	shop_panel.closed.connect(_close_item_panel)
+	shop_panel.changed.connect(_item_panel_changed)
 	layer.add_child(shop_panel)
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
-	shop_panel.add_child(vbox)
-	var title_row := HBoxContainer.new()
-	var title := Label.new()
-	title.text = "Aurea Mart"
-	title.add_theme_font_size_override("font_size", 26)
-	title.add_theme_color_override("font_color", Color(0.12, 0.12, 0.16))
-	title_row.add_child(title)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_row.add_child(spacer)
-	shop_money_label = Label.new()
-	shop_money_label.add_theme_font_size_override("font_size", 24)
-	shop_money_label.add_theme_color_override("font_color", Color(0.12, 0.12, 0.16))
-	title_row.add_child(shop_money_label)
-	vbox.add_child(title_row)
-
-	var prices := {"potion": 300, "poke": 200, "great": 600, "ultra": 1200, "master": 99999}
-	var names := {"potion": "Potion  +20 HP", "poke": "Poké Ball", "great": "Great Ball", "ultra": "Ultra Ball", "master": "Master Ball"}
-	for ball in ["potion", "poke", "great", "ultra", "master"]:
-		var b := _menu_button("", Color.WHITE)
-		if ball != "potion":
-			b.icon = load("res://assets/balls/%s.png" % ball)
-			b.expand_icon = true
-		b.custom_minimum_size = Vector2(0, 52)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 22)
-		b.pressed.connect(_buy_item.bind(ball, int(prices[ball])))
-		vbox.add_child(b)
-		shop_row_labels.append({"ball": ball, "name": names[ball], "price": int(prices[ball]), "button": b})
-
-	var close_button := _menu_button("Leave", Color("d2eee3"))
-	close_button.custom_minimum_size = Vector2(160, 42)
-	close_button.add_theme_font_size_override("font_size", 20)
-	close_button.pressed.connect(func() -> void: _close_shop())
-	vbox.add_child(close_button)
-
-
-func _refresh_shop() -> void:
-	for row in shop_row_labels:
-		var b: Button = row["button"]
-		var ball: String = row["ball"]
-		b.text = "%s — ₽%d  (x%d)" % [row["name"], int(row["price"]), GameState.potions if ball == "potion" else int(GameState.ball_counts.get(ball, 0))]
-		b.disabled = GameState.money < int(row["price"])
-	_refresh_money()
 
 
 func _open_shop() -> void:
 	_confirm()
 	shop_open = true
-	shop_panel.visible = true
-	_refresh_shop()
+	shop_panel.open_shop()
 	_olog("shop opened (money=%d)" % GameState.money)
 
 
-func _close_shop() -> void:
+func _close_item_panel() -> void:
 	_confirm()
-	shop_open = false
-	shop_panel.visible = false
-
-
-func _buy_item(ball: String, price: int) -> void:
-	if GameState.money < price:
-		return
-	GameState.money -= price
-	if ball == "potion":
-		GameState.potions += 1
+	shop_panel.hide()
+	_latch_menu_input()
+	if shop_open:
+		shop_open = false
 	else:
-		GameState.ball_counts[ball] = int(GameState.ball_counts.get(ball, 0)) + 1
-	_refresh_shop()
-	_confirm()
-	_autosave("shop purchase")
-	_olog("bought %s for ₽%d (money=%d)" % [ball, price, GameState.money])
+		pause_panel.show()
+		MenuNav.focus_first(pause_panel, pause_bag_button)
 
+
+func _item_panel_changed(reason: String) -> void:
+	_confirm()
+	_refresh_money()
+	_autosave(reason)
 
 func _build_starter_ui(layer: CanvasLayer) -> void:
 	starter_panel = PanelContainer.new()
@@ -664,6 +664,10 @@ func _build_starter_ui(layer: CanvasLayer) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	vbox.add_child(row)
+	var note := Label.new()
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.add_theme_font_size_override("font_size", 19)
+	note.add_theme_color_override("font_color", Color("39615a"))
 	var colors := {"Fire": Color("ffd6be"), "Grass": Color("cdedc2"), "Water": Color("bfebfa")}
 	for species in ["Scorbunny", "Grookey", "Sobble"]:
 		var d: Dictionary = GameState.STARTERS[species]
@@ -675,6 +679,7 @@ func _build_starter_ui(layer: CanvasLayer) -> void:
 		card.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		card.tooltip_text = "%s type  ·  %s\n%s" % [d.type, d.ability, ", ".join(d.moves)]
+		card.focus_entered.connect(func() -> void: note.text = card.tooltip_text.replace("\n", "  ·  "))
 		card.pressed.connect(_choose_starter.bind(species))
 		row.add_child(card)
 		var tag := TextureRect.new()
@@ -683,11 +688,6 @@ func _build_starter_ui(layer: CanvasLayer) -> void:
 		tag.texture = load("res://assets/types/%s.png" % String(d.type).to_lower())
 		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(tag)
-	var note := Label.new()
-	note.text = "Hover over a partner to see its ability and moves."
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	note.add_theme_font_size_override("font_size", 19)
-	note.add_theme_color_override("font_color", Color("39615a"))
 	vbox.add_child(note)
 
 
@@ -721,7 +721,8 @@ func _apply_line() -> void:
 
 func _set_speaker(key: String) -> void:
 	current_speaker = key
-	var display := String(SPEAKER_NAMES.get(key, ""))
+	var trainer: Dictionary = Frontier.TRAINERS.get(key, {})
+	var display := String(SPEAKER_NAMES.get(key, trainer.get("name", "")))
 	speaker_label.text = display
 	speaker_label.visible = display != ""
 	var portrait: Texture2D = null
@@ -731,11 +732,14 @@ func _set_speaker(key: String) -> void:
 		"lia":
 			portrait = tex.get("npc_down_0")
 		"you":
-			portrait = tex.get("player_down_0")
+			portrait = WalkingPose.texture(Vector2i.DOWN, 0.0, false, false)
 		"sign":
 			portrait = tex.get("sign")
 		"home":
 			portrait = tex.get("house")
+		_:
+			if not trainer.is_empty():
+				portrait = Frontier.Portraits.texture(key)
 	if portrait != null:
 		portrait_rect.texture = portrait
 		portrait_rect.visible = true
@@ -744,8 +748,9 @@ func _set_speaker(key: String) -> void:
 
 
 func _play_blip() -> void:
-	if DisplayServer.get_name() != "headless" and blip_streams.has(current_speaker):
-		blip_player.stream = blip_streams[current_speaker]
+	var voice := "you" if Frontier.TRAINERS.has(current_speaker) else current_speaker
+	if DisplayServer.get_name() != "headless" and blip_streams.has(voice):
+		blip_player.stream = blip_streams[voice]
 		blip_player.pitch_scale = randf_range(0.96, 1.05)
 		blip_player.play()
 
@@ -766,7 +771,7 @@ func _advance_dialogue() -> void:
 
 func _interact_pressed() -> bool:
 	var now := Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_SPACE) \
-		or Input.is_key_pressed(KEY_ENTER) or Input.is_key_pressed(KEY_Z)
+		or Input.is_key_pressed(KEY_ENTER) or Input.is_key_pressed(KEY_KP_ENTER) or Input.is_key_pressed(KEY_Z)
 	var pressed := now and not prev_interact
 	prev_interact = now
 	return pressed
@@ -786,16 +791,28 @@ func _interact() -> void:
 		_rest_at_home()
 	elif BERRY_BUSHES.has(target):
 		_gather_berries(target)
+	elif Frontier.interact(self, target):
+		return
 	elif interactables.has(target):
 		_confirm()
 		_show_dialogue(interactables[target]["lines"])
 
 
 func _rest_at_home() -> void:
+	if rest_open:
+		return
+	if GameState.party.is_empty():
+		_show_dialogue(["A warm bed awaits. Meet Professor Hawthorne to choose your partner first."])
+		return
+	rest_open = true
+	var sequence := preload("res://overworld/rest_sequence.gd").new()
+	add_child(sequence)
+	await sequence.play()
+	sequence.queue_free()
 	GameState.heal_party()
-	_confirm()
-	_autosave("rest at home")
-	_show_dialogue([{"speaker": "home", "text": "You rested at home. Your Pokémon feel refreshed."}])
+	_autosave("rest")
+	rest_open = false
+	_latch_menu_input()
 
 
 func _talk_professor() -> void:
@@ -847,31 +864,45 @@ func _talk_trainer() -> void:
 	if not GameState.has_usable_party():
 		_show_dialogue([{"speaker": "lia", "text": "Bring a partner first! Ask the professor by the sign in town."}])
 		return
-	if GameState.defeated_trainers.has("lia_route1"):
-		_show_dialogue([
-			{"speaker": "lia", "text": "I've been training since our last match. Beat me again and I'll pay you ₽200!"},
-		], _start_trainer_battle)
-		return
-	_show_dialogue([
-		{"speaker": "lia", "text": "Hi! Ready for a quick battle? My Pokémon hate losing."},
-		{"speaker": "you", "text": "Bring it on!"},
-	], Callable(self, "_start_trainer_battle"))
+	var greeting := "Up for a rematch? I've been training!" if GameState.defeated_trainers.has("lia_route1") else "Hi! Ready for a quick battle? My Pokémon hate losing."
+	_show_dialogue([{"speaker": "lia", "text": greeting}], _offer_lia_battle)
 
 
-func _start_trainer_battle() -> void:
+func _offer_lia_battle() -> void:
 	var rematch := GameState.defeated_trainers.has("lia_route1")
-	GameState.pending_trainer = {
+	_offer_battle({
 		"name": "Picnicker Lia",
 		"id": "lia_route1",
 		"reward": 200 if rematch else 300,
 		"team": [
-			{"name": "Rookidee", "species": "Rookidee", "ability": "Keen Eye", "moves": ["Peck", "Growl"], "nature": "Jolly", "evs": {}, "level": 8 if rematch else 4},
+			{"name": "Rookidee", "species": "Rookidee", "ability": "Keen Eye", "moves": ["Peck", "Leer"], "nature": "Jolly", "evs": {}, "level": 8 if rematch else 4},
 			{"name": "Yamper", "species": "Yamper", "ability": "Ball Fetch", "moves": ["Tackle", "Nuzzle"], "nature": "Adamant", "evs": {}, "level": 8 if rematch else 5},
 		],
-	}
+	})
+
+
+func _offer_battle(data: Dictionary, wild := false) -> void:
+	if offer_open:
+		return
+	offer_open = true
+	var prompt := preload("res://overworld/battle_offer.gd").new()
+	add_child(prompt)
+	prompt.present(self, data, wild)
+	var accepted: bool = await prompt.decided
+	prompt.queue_free()
+	offer_open = false
+	_latch_menu_input()
+	if not accepted:
+		encounter_pending = false
+		grace_steps = 4
+		return
+	if wild:
+		GameState.pending_wild = data
+	else:
+		GameState.pending_trainer = data
 	GameState.return_tile = player_tile
-	_olog("trainer battle start vs Picnicker Lia")
-	get_tree().change_scene_to_file("res://battle/battle.tscn")
+	encounter_pending = true
+	get_tree().change_scene_to_file.call_deferred("res://battle/battle.tscn")
 
 
 func _enter_lab() -> void:
@@ -884,7 +915,14 @@ func _enter_lab() -> void:
 func _open_starter_choice() -> void:
 	starter_open = true
 	starter_panel.visible = true
+	MenuNav.focus_first(starter_panel)
 	_olog("starter choice opened")
+
+
+func _close_starter_choice() -> void:
+	starter_open = false
+	starter_panel.hide()
+	_latch_menu_input()
 
 
 func _choose_starter(species: String) -> void:
@@ -893,8 +931,7 @@ func _choose_starter(species: String) -> void:
 	GameState.quest_baseline_caught = GameState.total_caught
 	_confirm()
 	_autosave("starter chosen")
-	starter_open = false
-	starter_panel.visible = false
+	_close_starter_choice()
 	_olog("chose starter %s (quest stage 2: catch one for the Professor)" % species)
 	_show_dialogue([
 		{"speaker": "professor", "text": "A fine partner! %s will watch your back." % species},
@@ -906,41 +943,57 @@ func _choose_starter(species: String) -> void:
 # Movement
 # --------------------------------------------------------------------------
 
+func _input(event: InputEvent) -> void:
+	if walk_test_running:
+		return
+	var handled := false
+	if pause_open and pause_panel.visible:
+		handled = MenuNav.handle_key(event, pause_panel, _close_pause)
+	elif shop_panel.visible:
+		handled = shop_panel.handle_key(event)
+	elif starter_open:
+		handled = MenuNav.handle_key(event, starter_panel, _close_starter_choice)
+	if handled:
+		_interact_pressed()
+		_escape_pressed()
+
+
+func _latch_menu_input() -> void:
+	_interact_pressed()
+	_escape_pressed()
+	wait_for_movement_release = MenuNav.movement_pressed()
+
+
 func _physics_process(delta: float) -> void:
 	if walk_test_running:
 		return
-	if pause_open:
-		if _escape_pressed() and pause_panel.visible:
-			_close_pause()
+	is_moving_free = false
+	if rest_open or offer_open:
 		return
-	if _escape_pressed() and not (starter_open or dialogue_open or encounter_pending):
-		if shop_open:
-			_close_shop()
-			return
+	var escape_now := _escape_pressed()
+	var interact_now := _interact_pressed()
+	if pause_open or shop_open or starter_open:
+		return
+	if escape_now and not (dialogue_open or encounter_pending):
 		_open_pause()
 		return
-	if starter_open:
-		_interact_pressed()  # consume edges so nothing leaks through
-		return
-	if shop_open:
-		if _interact_pressed():
-			_close_shop()
-		return
 	if dialogue_open:
-		if _interact_pressed():
+		if interact_now:
 			if typing:
 				typing = false
 				dialogue_label.visible_characters = -1
 			else:
 				_advance_dialogue()
 		return
-	# Keep edge-detection state fresh even while moving.
-	var interact_now := _interact_pressed()
 	if encounter_pending:
 		return
 	if interact_now:
 		_interact()
 		return
+	if wait_for_movement_release:
+		wait_for_movement_release = MenuNav.movement_pressed()
+		if wait_for_movement_release:
+			return
 
 	# Free pixel movement: analog direction (diagonals allowed),
 	# axis-separated collision so you slide along walls/objects.
@@ -953,8 +1006,7 @@ func _physics_process(delta: float) -> void:
 		wish.x -= 1.0
 	if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D):
 		wish.x += 1.0
-	is_moving_free = false
-	if wish.length() > 0.0:
+	if wish.length_squared() > 0.0:
 		_free_step(wish.normalized(), delta)
 
 
@@ -963,7 +1015,8 @@ func _free_step(wish: Vector2, delta: float) -> void:
 		facing_dir = Vector2i(1 if wish.x > 0.0 else -1, 0)
 	elif absf(wish.y) > 0.001:
 		facing_dir = Vector2i(0, 1 if wish.y > 0.0 else -1)
-	var speed := 175.0 if Input.is_key_pressed(KEY_SHIFT) else 100.0
+	_running = Input.is_key_pressed(KEY_SHIFT)
+	var speed := 175.0 if _running else 100.0
 	var step := wish * speed * delta
 	var before := player_pos
 	var try_x := player_pos + Vector2(step.x, 0.0)
@@ -975,8 +1028,9 @@ func _free_step(wish: Vector2, delta: float) -> void:
 	var moved_by := player_pos - before
 	if moved_by.length() > 0.01:
 		is_moving_free = true
-		walk_dist += moved_by.length()
 		var new_tile := _tile_of_pos(player_pos)
+		if _char_at(new_tile) == "g":
+			grass_rustle_until = maxi(grass_rustle_until, Time.get_ticks_msec() + 175)
 		if new_tile != player_tile:
 			var old_tile := player_tile
 			player_tile = new_tile
@@ -1029,7 +1083,6 @@ func _on_enter_tile(old_tile: Vector2i, new_tile: Vector2i) -> void:
 				_show_dialogue([{"speaker": "you", "text": "Wild Pokémon rustle in the grass… I need a partner first. Professor Hawthorne, by the house."}])
 		elif not walk_test_running and grass_time >= 2.5 and _encounter_roll():
 			_trigger_encounter()
-	prev_on_grass = on_grass
 
 
 func _trigger_encounter() -> void:
@@ -1038,9 +1091,7 @@ func _trigger_encounter() -> void:
 	_olog("wild encounter! (%s)" % str(player_tile))
 	grace_steps = 4
 	await get_tree().create_timer(0.55).timeout
-	GameState.pending_wild = _roll_wild()
-	GameState.return_tile = player_tile
-	get_tree().change_scene_to_file("res://battle/battle.tscn")
+	_offer_battle(_roll_wild(), true)
 
 
 func _try_move(dir: Vector2i) -> void:
@@ -1050,7 +1101,8 @@ func _try_move(dir: Vector2i) -> void:
 		return
 	moving = true
 	var old_tile := player_tile
-	var duration := RUN_TIME if Input.is_key_pressed(KEY_SHIFT) else WALK_TIME
+	_running = Input.is_key_pressed(KEY_SHIFT)
+	var duration := RUN_TIME if _running else WALK_TIME
 	var tween := create_tween()
 	tween.tween_property(self, "player_pos", _tile_to_feet(target), duration).set_trans(Tween.TRANS_LINEAR)
 	await tween.finished
@@ -1110,6 +1162,14 @@ func _route_level_offset() -> int:
 
 
 func _roll_wild() -> Dictionary:
+	var wild := _pick_encounter()
+	wild.moves = GameState.MoveTutor.encounter_moves(wild, GameState.progression)
+	return wild
+
+
+func _pick_encounter() -> Dictionary:
+	if player_tile.y >= Frontier.START_ROW:
+		return Frontier.roll_wild(player_tile)
 	# Town (y < 30) keeps ROUTE102_SLOTS and the original roll order exactly
 	# (seeded journey: seed 136 at (18,10) -> Poochyena Lv3, as before).
 	var on_route1 := player_tile.y >= 30
@@ -1152,22 +1212,25 @@ func _encounter_roll() -> bool:
 	return randi_range(0, 2879) < int(320.0 * mult)
 
 func _process(delta: float) -> void:
+	_update_actor_motion()
+	var tick := Time.get_ticks_msec()
+	_field_ground.refresh(get_canvas_transform().affine_inverse() * get_viewport_rect(), tick)
 	queue_redraw()
-	hint.visible = not (dialogue_open or starter_open or pause_open or shop_open or encounter_pending)
+	hint.visible = not (rest_open or offer_open or dialogue_open or starter_open or pause_open or shop_open or encounter_pending)
 	if hint.visible:
 		var target := player_tile + facing_dir
+		var frontier_hint := Frontier.interaction_hint(target)
 		if BERRY_BUSHES.has(target):
 			hint.text = "E  Gather berries" if _berry_ready(target) else "E  Check berry bush (regrowing)"
 		elif target in [NPC_TILE, TRAINER_TILE, SIGN_TILE, EXIT_SIGN, LAB_DOOR, SHOP_DOOR, HOME_DOOR]:
 			hint.text = "E   Interact"
-		elif GameState.quest_stage < 3:
-			hint.text = _objective() + "    ·    E  Talk    ·    Esc  Menu"
+		elif not frontier_hint.is_empty():
+			hint.text = frontier_hint
 		else:
-			hint.text = "Route 1" if player_tile.y >= 30 else "Aurea Town"
-			hint.text += "    ·    Esc  Menu"
+			hint.hide()
 	# Grass timer: builds while standing/walking in tall grass; leaving
 	# grass for over 0.5s resets it (brief edge hops don't).
-	if pause_open or shop_open or starter_open:
+	if pause_open or shop_open or starter_open or offer_open or rest_open:
 		return
 	if _char_at(player_tile) == "g":
 		grass_time += delta
@@ -1187,12 +1250,18 @@ func _process(delta: float) -> void:
 			if type_chars >= dialogue_label.text.length():
 				typing = false
 				dialogue_label.visible_characters = -1
-	if moving:
-		anim_acc += delta
-		if anim_acc >= 0.09:
-			anim_acc = 0.0
-			walk_frame = 1 - walk_frame
 	camera.position = player_pos
+
+
+func _update_actor_motion() -> void:
+	var distance := _last_player_pos.distance_to(player_pos)
+	_last_player_pos = player_pos
+	if distance > FieldCompanion.TELEPORT_DISTANCE:
+		_walk_phase = 0.0
+	elif distance > 0.0:
+		var stride_length := 54.0 if _running else 48.0
+		_walk_phase = fposmod(_walk_phase + distance / stride_length, 1.0)
+	_companion.update(GameState.party, player_pos, is_moving_free or moving)
 
 
 # --------------------------------------------------------------------------
@@ -1204,90 +1273,28 @@ func _draw() -> void:
 	var area := (get_canvas_transform().affine_inverse() * get_viewport_rect()).grow(112.0)
 	var columns := range(maxi(0, floori(area.position.x / TILE)), mini(COLS, ceili(area.end.x / TILE)))
 	var rows := range(maxi(0, floori(area.position.y / TILE)), mini(ROWS, ceili(area.end.y / TILE)))
-	var water_frame := int(Time.get_ticks_msec() / 600) % 2
-	for y: int in rows:
-		for x: int in columns:
-			var ch: String = tiles[y][x]
-			var t: Texture2D
-			match ch:
-				"p":
-					# transparent scalloped dirt over grass base
-					draw_texture_rect(tex["grass"] if _tile_hash(x, y) % 5 != 0 else tex["grass2"], Rect2(x * TILE, y * TILE, TILE, TILE), false)
-					t = tex["path"]
-				"g":
-					# authentic RSE tufts over grass base; edge-feathered where
-					# the patch border meets matching grass (no hard rectangle)
-					draw_texture_rect(tex["grass"] if _tile_hash(x, y) % 5 != 0 else tex["grass2"], Rect2(x * TILE, y * TILE, TILE, TILE), false)
-					var gmask := _tallgrass_mask(x, y)
-					t = tex["tallgrass_edge_%d" % gmask] if gmask != 15 else tex[["tallgrass", "tallgrass2", "tallgrass3", "tallgrass4"][_tile_hash(x, y) % 4]]
-				"w":
-					t = tex["water0"] if water_frame == 0 else tex["water1"]
-				"d":
-					t = tex["grass2"]
-				"s":
-					t = tex["path"]
-				",":
-					t = tex["flower"]
-				".":
-					var h := float(_tile_hash(x, y)) / 65535.0
-					var hf := float(_tile_hash(x + 131, y + 197)) / 65535.0
-					if hf < 0.04:
-						t = tex["flower"]
-					elif h < 0.80:
-						t = tex["grass"]
-					else:
-						t = tex["grass2"]
-				_:
-					var h := float(_tile_hash(x, y)) / 65535.0
-					t = tex["grass"] if h < 0.80 else tex["grass2"]
-			draw_texture_rect(t, Rect2(x * TILE, y * TILE, TILE, TILE), false)
-
-	# Door steps: pale stone step on the tile in front of each building door
-	# (lab (8,8), home (3,26), shop (32,27)).
-	for step_tile in [Vector2i(8, 8), Vector2i(3, 26), Vector2i(32, 27)]:
-		var step_rect := Rect2(
-			step_tile.x * TILE + (TILE - 20) * 0.5,
-			step_tile.y * TILE + (TILE - 8) * 0.5,
-			20, 8)
-		draw_rect(step_rect, Color(0.83, 0.83, 0.81), true)
-		draw_rect(step_rect, Color(0.42, 0.42, 0.46), false, 1.0)
-
-	# Water foam edges: thin white line where water meets a non-water tile.
-	var foam := Color(1.0, 1.0, 1.0, 0.5)
-	for y: int in rows:
-		for x: int in columns:
-			if tiles[y][x] != "w":
-				continue
-			var px := float(x * TILE)
-			var py := float(y * TILE)
-			if _char_at(Vector2i(x, y - 1)) != "w":
-				draw_rect(Rect2(px, py, TILE, 3), foam)
-			if _char_at(Vector2i(x, y + 1)) != "w":
-				draw_rect(Rect2(px, py + TILE - 3, TILE, 3), foam)
-			if _char_at(Vector2i(x - 1, y)) != "w":
-				draw_rect(Rect2(px, py, 3, TILE), foam)
-			if _char_at(Vector2i(x + 1, y)) != "w":
-				draw_rect(Rect2(px + TILE - 3, py, 3, TILE), foam)
-
-	var drawables: Array = []
+	var drawables: Array[Dictionary] = []
 	# House (5x4 tiles, door tile (8,7) is inside its blocked rect).
 	drawables.append({
 		"y": float((HOUSE_RECT.position.y + HOUSE_RECT.size.y) * TILE),
 		"tex": tex["house_big"],
 		"rect": Rect2(193, 94, 224, 168),
 		"shadow": {"rx": 70.0, "ry": 12.0},
+		"depth_priority": -1,
 	})
 	drawables.append({
 		"y": float((SHOP_RECT.position.y + SHOP_RECT.size.y) * TILE),
 		"tex": tex["shop_big"],
 		"rect": Rect2(961, 702, 224, 168),
 		"shadow": {"rx": 70.0, "ry": 12.0},
+		"depth_priority": -1,
 	})
 	drawables.append({
 		"y": float((HOME_RECT.position.y + HOME_RECT.size.y) * TILE),
 		"tex": tex["house"],
 		"rect": Rect2(HOME_RECT.position.x * TILE - 8, HOME_RECT.position.y * TILE - 10, 176, 144),
 		"shadow": {"rx": 70.0, "ry": 12.0},
+		"depth_priority": -1,
 	})
 	for y: int in rows:
 		for x: int in columns:
@@ -1297,7 +1304,7 @@ func _draw() -> void:
 				"T":
 					drawables.append({"y": tile_bottom + 4.0, "tex": tex[["tree", "tree2", "tree3"][_tile_hash(x, y) % 3]],
 						"rect": Rect2(x * TILE + 16 - 40, tile_bottom + 8 - 100, 80, 100),
-						"shadow": {"rx": 32.0, "ry": 8.0}})
+						"shadow": {"rx": 32.0, "ry": 8.0}, "modulate": Frontier.tree_tint(Vector2i(x, y))})
 				"B":
 					var bush_tile := Vector2i(x, y)
 					var ripe := BERRY_BUSHES.has(bush_tile) and _berry_ready(bush_tile)
@@ -1323,54 +1330,148 @@ func _draw() -> void:
 	var npc_frame := int(Time.get_ticks_msec() / 700) % 2
 	drawables.append({"y": npc_feet.y, "tex": tex["prof_down_%d" % npc_frame],
 		"rect": Rect2(npc_feet.x - 16, npc_feet.y - 48 + npc_bob, 32, 48),
-		"shadow": {"rx": 11.0, "ry": 4.0}})
+		"shadow": {"rx": 11.0, "ry": 4.0}, "depth_priority": 1, "occluder": false})
 	var trainer_feet := _tile_to_feet(TRAINER_TILE)
 	drawables.append({"y": trainer_feet.y, "tex": tex["npc_down_%d" % npc_frame],
 		"rect": Rect2(trainer_feet.x - 16, trainer_feet.y - 48 + npc_bob, 32, 48),
-		"shadow": {"rx": 11.0, "ry": 4.0}})
-	# Player
-	var facing_name := "down"
-	if facing_dir == Vector2i(0, -1):
-		facing_name = "up"
-	elif facing_dir == Vector2i(1, 0):
-		facing_name = "side"
-	elif facing_dir == Vector2i(-1, 0):
-		facing_name = "left"
-	# Single generated pose + distance-based bob while moving (the old
-	# leg-swap frame flipped the lower body against the head = twerking).
-	var ptex: Texture2D = tex["player_%s_0" % facing_name]
-	var player_bob := sin(walk_dist * 0.45) * 1.6 if (is_moving_free or moving) else sin(float(Time.get_ticks_msec()) / 1000.0 * 2.2) * 1.0
-	drawables.append({"y": player_pos.y, "tex": ptex,
-		"rect": Rect2(player_pos.x - 16, player_pos.y - 48 + player_bob, 32, 48), "player": true})
+		"shadow": {"rx": 11.0, "ry": 4.0}, "depth_priority": 1, "occluder": false})
+	Frontier.append_drawables(self, drawables, area, npc_frame, npc_bob)
+	var tick := Time.get_ticks_msec()
+	var player_pose := WalkingPose.texture(facing_dir, _walk_phase, is_moving_free or moving, _running)
+	var player_rect := WalkingPose.rect(player_pos, player_pose)
+	drawables.append({"y": player_pos.y, "tex": player_pose,
+		"rect": player_rect, "player": true, "depth_priority": 2})
 
-	drawables.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["y"]) < float(b["y"]))
-	for d in drawables:
-		if bool(d.get("player", false)):
-			_draw_shadow(player_pos + Vector2(0, 2), 15.0, 5.0)
-		elif d.has("shadow"):
+	var companion_pose := _companion.texture() if not rest_open else null
+	if companion_pose:
+		var feet: Vector2 = _companion.position.round()
+		var size := companion_pose.get_size()
+		size *= minf(0.69, 30.0 / maxf(size.x, size.y))
+		size = size.round()
+		var lift := roundf(absf(sin(_companion.stride * TAU)) * 2.0) if _companion.walking else 0.0
+		var rect := Rect2(feet - Vector2(floorf(size.x * 0.5), size.y + lift), size)
+		drawables.append({"y": feet.y, "tex": companion_pose, "rect": rect,
+			"flip_h": _companion.facing.x > 0, "occluder": false, "depth_priority": 1})
+		_draw_shadow(feet + Vector2(0, 2), minf(13.0, size.x * 0.47), 3.0)
+		_field_grass.append_foreground(drawables, feet, 0, tick)
+	_field_grass.append_foreground(drawables, player_pos, grass_rustle_until, tick)
+
+	# Cast shadows onto the ground so one tree's shadow can't darken its neighbor's canopy.
+	_draw_shadow(player_pos + Vector2(0, 2), 15.0, 5.0)
+	for d: Dictionary in drawables:
+		if d.has("shadow"):
 			var sh: Dictionary = d["shadow"]
 			var rect: Rect2 = d["rect"]
 			var base_center := Vector2(rect.position.x + rect.size.x * 0.5, rect.position.y + rect.size.y)
 			_draw_shadow(base_center + Vector2(4.0, 2.0), float(sh["rx"]), float(sh["ry"]))
-		draw_texture_rect(d["tex"], d["rect"], false)
+
+	drawables.sort_custom(_drawable_is_behind)
+	var has_drawn_player := false
+	var is_player_hidden := false
+	for d: Dictionary in drawables:
+		var sprite: Texture2D = d["tex"]
+		var rect: Rect2 = d["rect"]
+		var modulate_color: Color = d.get("modulate", Color.WHITE)
+		if d.get("player", false):
+			has_drawn_player = true
+		elif has_drawn_player and not is_player_hidden and d.get("occluder", true) and modulate_color.a > 0.5:
+			is_player_hidden = _sprites_overlap(player_pose, player_rect, sprite, rect)
+		if d.get("flip_h", false):
+			draw_set_transform(Vector2(rect.end.x, rect.position.y), 0.0, Vector2(-1, 1))
+			draw_texture_rect(sprite, Rect2(Vector2.ZERO, rect.size), false, modulate_color)
+			draw_set_transform(Vector2.ZERO)
+		elif d.get("grass", false):
+			var y := int(rect.position.y / TILE)
+			var shade := Color("e0e4e2") if y >= Frontier.HEIGHTS_ROW else Color("eef3e6") if y >= Frontier.START_ROW else Color.WHITE
+			var sway: float = d.get("rustle_x", 0.0)
+			draw_texture_rect(sprite, Rect2(rect.position + Vector2(sway, 0), rect.size), false, shade)
+			_field_grass.draw_rustle(self, rect, sway)
+		else:
+			draw_texture_rect(sprite, rect, false, modulate_color)
 		var berry_tile: Vector2i = d.get("berry_tile", Vector2i(-1, -1))
 		if berry_tile.x >= 0:
-			_draw_ripe_berries(d["rect"], berry_tile)
+			_draw_ripe_berries(rect, berry_tile)
+	if is_player_hidden:
+		var outline_margin := PLAYER_OUTLINE_WIDTH * player_rect.size / player_pose.get_size()
+		var outline_rect := Rect2(player_rect.position - outline_margin, player_rect.size + 2.0 * outline_margin)
+		draw_texture_rect(_player_outline(player_pose), outline_rect, false)
 
-	# Tall-grass foreground blades over the player's feet when standing in it.
-	if _char_at(player_tile) == "g":
-		var shake := 0.0
-		if Time.get_ticks_msec() < grass_rustle_until:
-			shake = sin(float(Time.get_ticks_msec()) * 0.06) * 2.0
-		# Only the bottom strip of the tile draws over the feet — the full
-		# tile would bury the whole sprite (only the cap would show).
-		draw_texture_rect_region(tex["tallgrass_edge_%d" % _tallgrass_mask(player_tile.x, player_tile.y)],
-			Rect2(player_tile.x * TILE + shake, player_tile.y * TILE + 18, TILE, 14),
-			Rect2(0, 18, TILE, 14))
+
+func _drawable_is_behind(a: Dictionary, b: Dictionary) -> bool:
+	var depth_a: float = a["y"]
+	var depth_b: float = b["y"]
+	if depth_a != depth_b:
+		return depth_a < depth_b
+	var priority_a: int = a.get("depth_priority", 0)
+	var priority_b: int = b.get("depth_priority", 0)
+	if priority_a != priority_b:
+		return priority_a < priority_b
+	# Fixed world coordinates keep same-row canopies in order as visible tiles change.
+	var rect_a: Rect2 = a["rect"]
+	var rect_b: Rect2 = b["rect"]
+	return rect_a.get_center().x < rect_b.get_center().x
+
+
+func _sprite_mask(sprite: Texture2D) -> BitMap:
+	if not _sprite_masks.has(sprite):
+		var mask := BitMap.new()
+		mask.create_from_image_alpha(sprite.get_image(), 0.5)
+		_sprite_masks[sprite] = mask
+	return _sprite_masks[sprite]
+
+
+func _sprites_overlap(player_sprite: Texture2D, player_rect: Rect2, scenery: Texture2D, scenery_rect: Rect2) -> bool:
+	var overlap := player_rect.intersection(scenery_rect)
+	if not overlap.has_area():
+		return false
+	var player_mask := _sprite_mask(player_sprite)
+	var scenery_mask := _sprite_mask(scenery)
+	var player_pixel_size := player_rect.size / Vector2(player_mask.get_size())
+	var scenery_pixel_size := scenery_rect.size / Vector2(scenery_mask.get_size())
+	var scenery_bounds := Rect2i(Vector2i.ZERO, scenery_mask.get_size())
+	var half_pixel := Vector2(0.5, 0.5)
+	# Sample the centers of player texels in the overlap. Scene sprites can have different scales.
+	var first := Vector2i(((overlap.position - player_rect.position) / player_pixel_size - half_pixel).ceil())
+	var end := Vector2i(((overlap.end - player_rect.position) / player_pixel_size - half_pixel).ceil())
+	for y: int in range(first.y, end.y):
+		for x: int in range(first.x, end.x):
+			if not player_mask.get_bit(x, y):
+				continue
+			var point := player_rect.position + (Vector2(x, y) + half_pixel) * player_pixel_size
+			var scenery_pixel := Vector2i(((point - scenery_rect.position) / scenery_pixel_size).floor())
+			if scenery_bounds.has_point(scenery_pixel) and scenery_mask.get_bitv(scenery_pixel):
+				return true
+	return false
+
+
+func _player_outline(sprite: Texture2D) -> Texture2D:
+	if _player_outlines.has(sprite):
+		return _player_outlines[sprite]
+	var source := sprite.get_image()
+	source.convert(Image.FORMAT_RGBA8)
+	var padding := Vector2i.ONE * PLAYER_OUTLINE_WIDTH
+	var size := source.get_size() + padding * 2
+	var image := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
+	image.blit_rect(source, Rect2i(Vector2i.ZERO, source.get_size()), padding)
+	var solid := BitMap.new()
+	solid.create_from_image_alpha(image, 0.5)
+	var inner := solid.duplicate() as BitMap
+	var outer := solid.duplicate() as BitMap
+	var bounds := Rect2i(Vector2i.ZERO, size)
+	inner.grow_mask(1, bounds)
+	outer.grow_mask(PLAYER_OUTLINE_WIDTH, bounds)
+	image.fill(Color.TRANSPARENT)
+	for y: int in range(size.y):
+		for x: int in range(size.x):
+			if not solid.get_bit(x, y) and outer.get_bit(x, y):
+				image.set_pixel(x, y, PLAYER_OUTLINE_INNER if inner.get_bit(x, y) else PLAYER_OUTLINE_OUTER)
+	var outline := ImageTexture.create_from_image(image)
+	_player_outlines[sprite] = outline
+	return outline
 
 
 func _tallgrass_mask(x: int, y: int) -> int:
-	# Bits N=1,E=2,S=4,W=8 set when that neighbour is also tall grass.
+	# Cardinal bits are followed by the four corners, clockwise from northeast.
 	var mask := 0
 	if _char_at(Vector2i(x, y - 1)) == "g":
 		mask |= 1
@@ -1380,6 +1481,14 @@ func _tallgrass_mask(x: int, y: int) -> int:
 		mask |= 4
 	if _char_at(Vector2i(x - 1, y)) == "g":
 		mask |= 8
+	if _char_at(Vector2i(x + 1, y - 1)) == "g":
+		mask |= 16
+	if _char_at(Vector2i(x + 1, y + 1)) == "g":
+		mask |= 32
+	if _char_at(Vector2i(x - 1, y + 1)) == "g":
+		mask |= 64
+	if _char_at(Vector2i(x - 1, y - 1)) == "g":
+		mask |= 128
 	return mask
 
 
@@ -1465,7 +1574,7 @@ func _story_test() -> void:
 		ok = false
 		_olog("story-test FAIL after starter: party=%d stage=%d" % [GameState.party.size(), GameState.quest_stage])
 	# Simulate catching a wild Rookidee in the grass, then report back.
-	GameState.add_caught({"species": "Rookidee", "level": 4, "ability": "Keen Eye", "moves": ["Peck", "Growl"], "nature": "Jolly", "evs": {}}, 0.6)
+	GameState.add_caught({"species": "Rookidee", "level": 4, "ability": "Keen Eye", "moves": ["Peck", "Leer"], "nature": "Jolly", "evs": {}}, 0.6)
 	_talk_professor()
 	for i in range(6):
 		await get_tree().create_timer(0.05).timeout

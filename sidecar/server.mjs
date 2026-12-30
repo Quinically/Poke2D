@@ -10,7 +10,7 @@ import {appendFileSync, mkdirSync} from 'node:fs';
 import {randomInt, randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {parseLine} from './protocol.mjs';
-import {attemptCatch, attemptFlee, createRng, CATCH_RATES} from './catch.mjs';
+import {attemptCatch, attemptFlee, catchProbability, createRng, BALL_BONUS, CATCH_RATES} from './catch.mjs';
 import {HeuristicAI} from './ai.mjs';
 import {DEFAULT_PLAYER_TEAM, DEFAULT_ENEMY_TEAM} from './teams.mjs';
 
@@ -62,7 +62,7 @@ export function buildChoice(choice) {
 }
 
 class BattleSession {
-  constructor({player, enemy, seed, wild = false, caughtSpeciesCount = 0, hasFirstBadge = false, allowDynamax = false, onFinish}) {
+  constructor({player, enemy, seed, medicine = {}, wild = false, caughtSpeciesCount = 0, hasFirstBadge = false, allowDynamax = false, onFinish}) {
     this.id = randomUUID();
     this.battleSeed = seed ?? Array.from({length: 4}, () => randomInt(65536));
     techLog(`battle ${this.id} created: ${player.name} vs ${enemy.name}, seed=${JSON.stringify(this.battleSeed)}${wild ? ' [WILD]' : ''}`);
@@ -74,15 +74,17 @@ class BattleSession {
     this.ending = false;
 
     this.wild = !!wild;
-    this.wildState = null;
     this.fleeAttempts = 0;
     this.caughtSpeciesCount = caughtSpeciesCount;
     this.hasFirstBadge = hasFirstBadge;
     this.allowDynamax = allowDynamax;
     this.playerSets = player.team;
+    this.medicine = new Map(['potion', 'super_potion', 'revive'].map(item =>
+      [item, Number.isSafeInteger(medicine?.[item]) ? medicine[item] : 0]));
     this.partyPokemon = new Array(player.team.length).fill(null);
     this.partyIndices = player.team.flatMap((set, index) => Number(set.hp_frac ?? 1) <= 0 ? [] : [index]);
     this.faintPartyIndices = [];
+    this.switchPartyIndices = [];
     this.rng = createRng((this.battleSeed[0] * 31 + this.battleSeed[1]) * 7919 + 13);
     if (this.partyIndices.length === 0) {
       this.finish({type: 'win', winner: enemy.name ?? 'Rival'});
@@ -139,8 +141,17 @@ class BattleSession {
         }
         const event = parseLine(line);
         if (event) {
+          if (event.type === 'move' && event.move) {
+            const move = Dex.moves.get(event.move);
+            if (move.exists) {
+              event.moveType = move.type;
+              event.category = move.category;
+              event.power = move.basePower;
+            }
+          }
           if (event.type === 'switch' || event.type === 'drag') {
             event.shiny = (event.details ?? '').split(', ').includes('shiny');
+            if (event.side === 'p1') event.partyIndex = this.switchPartyIndices.shift();
           }
           if (event.type === 'faint' && String(event.target).startsWith('p1')) {
             event.partyIndex = this.faintPartyIndices.shift();
@@ -151,7 +162,6 @@ class BattleSession {
               if (types) event.types = types;
             } catch {}
           }
-          if (this.wild) this._trackWild(event);
           if (event.type === 'win' || event.type === 'tie') {
             this.finish(event);
           } else {
@@ -187,8 +197,10 @@ class BattleSession {
       // translated faint event cannot identify a party member after a switch.
       const add = battle.add.bind(battle);
       battle.add = (tag, ...args) => {
-        if (tag === 'faint' && args[0]?.side === battle.p1) {
-          this.faintPartyIndices.push(this.partyPokemon.indexOf(args[0]));
+        if (args[0]?.side === battle.p1) {
+          const partyIndex = this.partyPokemon.indexOf(args[0]);
+          if (tag === 'faint') this.faintPartyIndices.push(partyIndex);
+          if (tag === 'switch' || tag === 'drag') this.switchPartyIndices.push(partyIndex);
         }
         return add(tag, ...args);
       };
@@ -259,6 +271,12 @@ class BattleSession {
                 }
               }
             }
+            if (this.wild && !request.wait && request.active && this._wildTurnAvailable()) {
+              const params = this._catchParams();
+              clientRequest.catchOdds = Object.fromEntries(
+                [...Object.keys(BALL_BONUS), 'master'].map((ball) => [ball, catchProbability({...params, ball})]),
+              );
+            }
             this.lastRequest = clientRequest;
             if (!request.wait) this.push({type: 'request', request: clientRequest});
           } catch (err) {
@@ -276,6 +294,7 @@ class BattleSession {
 
   choose(choice) {
     if (this.done || this.ending) return;
+    if (choice?.type === 'medicine') return this._useMedicine(choice);
     if (this.wild && choice?.type === 'catch') return this._attemptCatch(choice.ball ?? 'poke');
     if (this.wild && choice?.type === 'run') return this._attemptRun();
     const built = buildChoice(choice);
@@ -285,40 +304,6 @@ class BattleSession {
     }
     techLog(`battle ${this.id} p1 choice: ${built}`);
     void this.streams.p1.write(built);
-  }
-
-  _trackWild(event) {
-    const w = this.wildState;
-    switch (event.type) {
-      case 'switch':
-      case 'drag':
-        if (event.side === 'p2') {
-          this.wildState = {
-            species: event.species,
-            level: event.level ?? 50,
-            hp: event.hp,
-            maxhp: event.maxhp,
-            status: event.status || null,
-          };
-        }
-        break;
-      case 'damage':
-      case 'heal':
-        if (w && String(event.target).startsWith('p2')) {
-          w.hp = event.hp;
-          w.maxhp = event.maxhp;
-        }
-        break;
-      case 'status':
-        if (w && String(event.target).startsWith('p2')) w.status = event.status;
-        break;
-      case 'curestatus':
-        if (w && String(event.target).startsWith('p2')) w.status = null;
-        break;
-      case 'faint':
-        if (w && String(event.target).startsWith('p2')) w.hp = 0;
-        break;
-    }
   }
 
   _repeatRequest() {
@@ -335,9 +320,24 @@ class BattleSession {
   }
 
   _wildTurnAvailable() {
-    const p1 = this.battleStream?.battle?.p1;
+    const battle = this.battleStream?.battle;
+    const p1 = battle?.p1;
     return p1?.requestState === 'move' && !p1.isChoiceDone() &&
-      p1.active[0]?.hp > 0 && this.wildState?.hp > 0;
+      p1.active[0]?.hp > 0 && battle.p2.active[0]?.hp > 0;
+  }
+
+  _catchParams() {
+    const {p1, p2} = this.battleStream.battle;
+    const foe = p2.active[0];
+    return {
+      rate: CATCH_RATES[foe.species.id] ?? 255,
+      hp: foe.hp,
+      maxhp: foe.maxhp,
+      status: foe.status,
+      level: foe.level,
+      caughtSpecies: this.caughtSpeciesCount,
+      difficulty: !this.hasFirstBadge && foe.level > p1.active[0].level ? 410 / 4096 : 1,
+    };
   }
 
   _forceEnd(sideId) {
@@ -346,7 +346,7 @@ class BattleSession {
     void this.streams.omniscient.write(`>forcewin ${sideId}`);
   }
 
-  _spendWildTurn() {
+  _spendTrainerTurn() {
     // The trainer used the turn. A direct pass cannot be blocked by
     // Taunt, Choice items, or the Pokémon's current moveset.
     const battle = this.battleStream.battle;
@@ -355,31 +355,43 @@ class BattleSession {
     battle.sendUpdates();
   }
 
+  _useMedicine({item, partyIndex}) {
+    const side = this.battleStream.battle.p1;
+    const target = Number.isInteger(partyIndex) && this.partyPokemon[partyIndex];
+    if (!target || !(this.medicine.get(item) > 0) || side.requestState !== 'move' ||
+        side.isChoiceDone() || !side.active[0]?.hp) {
+      return this._rejectChoice('Medicine unavailable for this turn or party member.');
+    }
+    const original = target.hp;
+    if (item === 'revive') {
+      if (!target.fainted) return this._rejectChoice('Choose a fainted partner.');
+      side.pokemonLeft++;
+      target.fainted = target.faintQueued = target.subFainted = false;
+      target.status = '';
+      target.hp = Math.max(1, Math.floor(target.maxhp / 2));
+    } else {
+      if (!target.hp || target.hp >= target.maxhp) return this._rejectChoice('Choose an injured partner.');
+      target.hp = Math.min(target.maxhp, target.hp + (item === 'potion' ? 20 : 60));
+    }
+    this.medicine.set(item, this.medicine.get(item) - 1);
+    this.push({type: 'medicine', item, partyIndex, pokemon: target.name, active: target === side.active[0],
+      hp: target.hp, maxhp: target.maxhp, restored: target.hp - original});
+    this._spendTrainerTurn();
+  }
+
   _attemptCatch(ball) {
-    const foe = this.wildState;
     if (!this._wildTurnAvailable()) {
       this._rejectChoice('catch not available right now');
       return;
     }
-    const playerLevel = this.battleStream.battle.p1.active[0].level;
-    const difficulty = !this.hasFirstBadge && foe.level > playerLevel ? 410 / 4096 : 1;
-    const rate = CATCH_RATES[String(foe.species).toLowerCase()] ?? 255;
-    const result = attemptCatch({
-      rate,
-      hp: foe.hp,
-      maxhp: foe.maxhp,
-      ball,
-      status: foe.status,
-      level: foe.level,
-      caughtSpecies: this.caughtSpeciesCount,
-      difficulty,
-      rng: this.rng,
-    });
+    const foe = this._catchParams();
+    const species = this.battleStream.battle.p2.active[0].species.name;
+    const result = attemptCatch({...foe, ball, rng: this.rng});
     techLog(
-      `battle ${this.id} catch attempt ball=${ball} vs ${foe.species} hp=${foe.hp}/${foe.maxhp} status=${foe.status} -> caught=${result.caught} shakes=${result.shakes} crit=${result.critical} a=${Math.round(result.a)}`,
+      `battle ${this.id} catch attempt ball=${ball} vs ${species} hp=${foe.hp}/${foe.maxhp} status=${foe.status} -> caught=${result.caught} shakes=${result.shakes} crit=${result.critical} a=${Math.round(result.a)}`,
     );
-    this.push({type: 'catch_begin', ball, species: foe.species});
-    const showShakes = result.caught ? (result.critical ? 1 : 3) : result.shakes;
+    this.push({type: 'catch_begin', ball, species, critical: result.critical});
+    const showShakes = result.critical ? 1 : (result.caught ? 3 : result.shakes);
     for (let i = 1; i <= showShakes; i++) {
       this.push({
         type: 'catch_shake',
@@ -391,7 +403,7 @@ class BattleSession {
     if (result.caught) {
       this.push({
         type: 'caught',
-        species: foe.species,
+        species,
         critical: result.critical,
         ball,
         hp: foe.hp,
@@ -399,8 +411,8 @@ class BattleSession {
       });
       this._forceEnd('p1');
     } else {
-      this.push({type: 'catch_fail', shakes: result.shakes, species: foe.species});
-      this._spendWildTurn();
+      this.push({type: 'catch_fail', shakes: result.shakes, species});
+      this._spendTrainerTurn();
     }
   }
 
@@ -422,7 +434,7 @@ class BattleSession {
     } else {
       this.fleeAttempts++;
       this.push({type: 'flee_fail', attempts: this.fleeAttempts});
-      this._spendWildTurn();
+      this._spendTrainerTurn();
     }
   }
 }
@@ -480,6 +492,7 @@ export function createSidecarServer({defaultSeed} = {}) {
           enemy,
           seed: body.seed ?? defaultSeed,
           wild: !!body.wild,
+          medicine: body.medicine,
           caughtSpeciesCount: body.caughtSpeciesCount ?? 0,
           hasFirstBadge: !!body.hasFirstBadge,
           allowDynamax: body.allowDynamax === true,

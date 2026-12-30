@@ -1,6 +1,6 @@
 # Poke2D
 
-A playable Aurea Town + Route 1 demo. The Godot 4.8 client talks to a local Node sidecar for battles (Gen 8 rules via pokemon-showdown); the sidecar is authoritative and Godot never computes damage. Sprite, cry and progression data are cached in this checkout.
+A two-badge adventure through Aurea Town, Route 1, Willowmere and Tidewatch Heights. The Godot 4.8 client talks to a local Node sidecar for battles (Gen 8 rules via pokemon-showdown); the sidecar is authoritative and Godot never computes damage. Sprite, cry and progression data are cached in this checkout.
 
 ## Play
 
@@ -14,7 +14,9 @@ For a fresh checkout, install Godot 4.8, Node and npm, then run `npm ci` and `go
 | Shift | Run |
 | E, Space, Enter or Z | Talk, interact, finish or advance text |
 | Esc | Open the field menu or go back |
-| Mouse | Select a starter, shop, manage your team and choose battle actions |
+| Arrows | Move between choices in menus, encounter offers and battles |
+| Mouse | Select actions and interact with menus |
+| Tab at the Mart | Switch between buying and selling |
 | F, then 1–4 | Choose a battle move |
 | P / Tab | Battle party / battle log |
 | F7 | Music on/off (sound effects stay on) |
@@ -26,10 +28,16 @@ Music follows the scene — field music in the overworld and lab, battle music i
 
 1. Face Professor Hawthorne beside the town sign and press E. Choose a level 5 partner: Scorbunny, Grookey or Sobble, each with two moves (an attack plus Growl).
 2. Walk through the tall grass east of the lab. An encounter needs at least 2.5 seconds in grass; staying outside for more than half a second resets that timer. Use Bag in a wild battle to throw a ball. Report back after your first catch for ₽2000 and 5 extra Poké Balls. If you run out of balls before that first catch, talk to the professor again for 5 more.
-3. The blue-roofed Mart in the southeast sells Potions (₽300) and balls (Poké ₽200, Great ₽600, Ultra ₽1200, Master ₽99999). The southwest house heals your team for free.
-4. Win a wild battle or two to reach level 6 and learn your first elemental attack. Rest at home, then head south through the gate to Route 1 and challenge Picnicker Lia. Her team is Rookidee Lv. 4 and Yamper Lv. 5, paying ₽300. Rematches field both at Lv. 8 and pay ₽200.
-5. With the professor's quest done and Lia beaten, talk to Leader Fern inside the lab. Fern gives you the **Dynamax Band** and offers the gym challenge: Zigzagoon Lv. 8 and Seedot Lv. 9 for the **Grove Badge and ₽900** (rematches pay ₽300). Winning also makes wild Pokémon easier to catch.
-6. Money between fights: Lia/gym rewards, ₽150 per ripe berry bush in Aurea Town (face a bush and press E), and the professor's ₽2000.
+3. The blue-roofed Mart is in the southeast. Pick berries from the town bushes, open **Sell** at the Mart and choose how many to trade. Rest at the southwest house for free.
+4. Win a wild battle or two to reach level 6 and learn your first elemental attack. Head south to Route 1 and challenge Picnicker Lia. You can decline an encounter and come back later.
+5. With the professor's quest done and Lia beaten, talk to Leader Fern inside the lab. Fern gives you the **Dynamax Band**. Beat Fern for the **Grove Badge** and ₽900. Lia and Fern both offer rematches.
+
+## Beyond the Grove Badge
+
+- Head south through Route 1 into **Willowmere**. Rest at the waystation. Read the noticeboard outside, face the teal flags at Reedbank, the Lookout and Boardwalk Bend and press E at each. Return to the board for a Great Ball and the permanent lookout tram. No battles are required for this survey.
+- Follow the next sighting to a gold flag and file your observation for a Potion. Sightings rotate between Wingull, Wooloo and Chewtle. Look for a cache near the lookout.
+- Beat Scout Iona to open the crossing to **Tidewatch Heights**. Earn marks from Ranger Orrin and Keeper Ada in either order. Defeat Leader Maris at the summit for the **Tide Badge**, ₽1400 and a lift back to Route 1.
+- Open the field menu with Esc to check your objective or claim Field Journal prizes. Its five goals count registered species, including stored partners and evolutions.
 
 ## Dynamax
 
@@ -39,28 +47,37 @@ Music follows the scene — field music in the overworld and lab, battle music i
 
 ## Regions and scaling
 
-Town grass (Route 102 pool) and Route 1 grass have different encounter tables:
+Each region has its own encounter pool.
 
 - **Town** (levels 3–4): mostly Poochyena and Wurmple, then Lotad, Zigzagoon, Ralts and Seedot.
 - **Route 1**: mostly Rookidee and Yamper, then Chewtle, with rarer Poochyena, Zigzagoon, Lotad and Seedot; Wurmple and Ralts are 1% each.
+- **Willowmere** (levels 10–13) includes Wingull, Wooloo and Beautifly.
+- **Tidewatch Heights** (levels 15–19) includes Mareanie, Corvisquire and Drednaw.
 
 Wild levels scale as you progress on Route 1: base levels +2 to start, +3 after beating Lia, +4 after earning the Grove Badge.
 
 ## Team, PC and storage
 
-In **Esc → Party & PC** (also the lab computer), you can set your lead, use a Potion (+20 HP), deposit/withdraw/swap Pokémon, and learn moves. The party holds six; extra catches go to storage (paged six to a view). You can't deposit or swap away your last healthy Pokémon, and only a usable Pokémon can lead.
+The first healthy partner follows you on safe ground and opens your next battle. Choose **Lead** to change it. In **Esc → Party & PC** (also the lab computer), you can set your lead, use a Potion (+20 HP), deposit/withdraw/swap Pokémon, and learn moves. The party holds six; extra catches go to storage (paged six to a view). You can't deposit or swap away your last healthy Pokémon, and only a usable Pokémon can lead.
 
 Level-up moves fill empty slots automatically after battle (up to four). In Party & PC → **Learn moves** you can also recall any move your line learns at or below your level; with four moves equipped, pick one to replace.
 
-Evolution runs when a battle settles, following the level thresholds in `state/game_state.gd` — e.g. starters evolve at 16 and 35, Wurmple at 7 then 10, Ralts at 16 then 30 — chaining multiple stages from one XP award if needed. Stone evolutions stop (Lotad reaches Lombre, Seedot reaches Nuzleaf). The evolved Pokémon keeps its moves, nature, EVs and shiny status, with its ability mapped to the matching slot.
+Evolution runs when a battle settles, following the level thresholds in `state/game_state.gd` — e.g. starters evolve at 16 and 35, Wurmple at 7 then 10, Ralts at 20 then 30 — chaining multiple stages from one XP award if needed. Stone evolutions stop (Lotad reaches Lombre, Seedot reaches Nuzleaf). The evolved Pokémon keeps its moves, nature, EVs and shiny status, with its ability mapped to the matching slot.
 
-## Berries
+## Catching and the Bag
 
-Each of the two bushes with sparkling red berries in Aurea Town can be harvested once for ₽150, then regrows after **3 completed battles**. Fleeing a wild battle does not count as completed; wins, losses, ties and captures do. The bush tells you how many completed battles remain.
+The wild battle Bag shows each stocked ball's current chance of success. The server uses the same calculation for the throw. Odds depend on the species, its level, remaining HP, status and your ball. Before the Grove Badge, a foe above your active partner's level gets a large catch penalty. Switching to a stronger partner can help.
+
+- Weaken the target without knocking it out. Sleep and freezing multiply the catch value by 2.5, paralysis, burn or poison by 1.5. These factors apply to the catch value before the shake checks.
+- Great and Ultra Balls multiply that value by 1.5 and 2. A Master Ball guarantees capture. Critical catches can finish after one shake.
+- Potions restore 20 HP, Super Potions restore 60 and Revives restore half of a fainted partner's maximum HP. Using medicine in battle costs a turn. Use the field Bag to revive anyone who fainted before the battle began.
+- Ripe Berries sell for ₽150 each. Bushes regrow after three completed battles. Fleeing does not count.
+
+This campaign uses Gen 8 level-up lists, with BDSP data for species outside Sword and Shield. It has its own XP pacing, trainer teams, shiny odds and encounter levels. Some evolved forms appear in the wild below their normal evolution levels. Wurmple follows the Silcoon branch. Stone and alternate evolutions are not implemented.
 
 ## Saving
 
-Progress loads on launch and the previous good save is kept as a backup (`~/.local/share/godot/app_userdata/Poke2D/` on this Linux desktop). Use **Esc → Save** any time, but important actions also autosave: choosing a starter, finishing the professor's quest or taking the ball refill, buying from the Mart, harvesting berries, resting at home, closing Party & PC (or the lab terminal) after changes, receiving the Dynamax Band, and when any battle settles. Autosave never runs mid-battle.
+Progress loads on launch and the previous good save is kept as a backup (`~/.local/share/godot/app_userdata/Poke2D/` on this Linux desktop). Use **Esc → Save** any time, but important actions also autosave: choosing a starter, finishing the professor's quest or taking the ball refill, buying or selling at the Mart, filing observations, claiming Journal prizes, harvesting berries, resting at home, closing Party & PC (or the lab terminal) after changes, receiving the Dynamax Band, and when any battle settles. Autosave never runs mid-battle.
 
 ## Shiny Pokémon
 
@@ -68,11 +85,13 @@ Wild encounters roll a 1 in 400 shiny chance. A shiny shows a ★ in your party 
 
 ## Verify
 
-- `npm test` runs the Node suites, Godot import and startup, state and move tests, movement and story checks, real battle integrations, a full input-driven playthrough, a fresh-process reload, berry regrowth, regional encounters, both gym battles and recovery checks.
+- `npm test` runs the Node suites, Godot import and startup, state and move tests, movement and story checks, real battle integrations, a full input-driven playthrough, a fresh-process reload, berry regrowth, regional encounters, the survey, both gym battles and recovery checks.
 - `npm run test:journey -- --render` checks music, effects and mute settings with a dummy audio driver, runs the journey in a window and prints the directory containing screenshots.
-- `node tools/verify.mjs --gym` tests gym access, the Band, the badge and a rematch using an isolated pre-trained team.
+- `node tools/verify.mjs --gym` tests gym access, the Band, both badges and a rematch using an isolated pre-trained team.
 - `npm run cache-progression` rebuilds the level-up data from the installed Showdown dependency.
 
 The verification runner uses a temporary Linux data directory and its own local server port. It leaves your normal save untouched.
 
 See [docs/CONTRACT.md](docs/CONTRACT.md) for the sidecar HTTP API, battle events and data-cache contract.
+
+See [progression research and proposed activities](docs/PROGRESSION.md) and the [playtest checklist](TODO.md).

@@ -13,7 +13,11 @@ extends SceneTree
 const OVERWORLD_SCENE := "res://overworld/overworld.tscn"
 const FIELD_TRACK := "res://assets/audio/field.ogg"
 const BATTLE_TRACK := "res://assets/audio/battle.ogg"
-const EFFECTS := ["confirm", "hit", "throw", "shake", "success", "level", "power", "victory"]
+const EFFECTS := ["confirm", "hit", "throw", "shake", "success", "level", "power", "victory", "badge", "heal",
+	"move_fire", "move_water", "move_grass", "move_electric", "move_ice", "move_psychic",
+	"move_ground", "move_wind", "move_poison", "move_dark", "move_bug", "move_steel",
+	"move_fairy", "move_claw", "move_slam", "move_rush", "move_growl", "move_buff",
+	"move_debuff", "move_max"]
 const CONFIG_PATH := "user://audio.cfg"
 
 var _audio: Node
@@ -86,6 +90,10 @@ func _guard_ok() -> bool:
 
 
 func _test_effects() -> void:
+	for sample: Array in [["Tackle", "Normal", "slam"], ["Scratch", "Normal", "claw"],
+			["Ember", "Fire", "fire"], ["Growl", "Normal", "growl"], ["Max Geyser", "Water", "water"]]:
+		var event := {"move": sample[0], "moveType": sample[1]}
+		_expect(_audio.call("move_cue", event) == sample[2], "sound for " + sample[0])
 	for cue: String in EFFECTS:
 		var path := "res://assets/audio/" + cue + ".wav"
 		_expect(ResourceLoader.exists(path) and load(path) is AudioStream, "effect loads: " + cue)

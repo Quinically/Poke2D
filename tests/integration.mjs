@@ -167,6 +167,7 @@ async function main() {
   const checks = [
     ['win/tie terminator received', count((e) => e.type === 'win' || e.type === 'tie') === 1],
     ['damage events flowed', count((e) => e.type === 'damage') >= 5],
+    ['move presentation data', events.some(e => e.type === 'move' && e.moveType === 'Fire' && e.category === 'Status' && e.power === 0)],
     ['turns advanced', count((e) => e.type === 'turn') >= 3],
     ['burn status applied (brn)', count((e) => e.type === 'status' && e.status === 'brn') >= 1],
     ['dynamax event fired', count((e) => e.type === 'dynamax') >= 1],

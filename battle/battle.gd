@@ -10,6 +10,8 @@ extends Control
 ## Headless autoplay check: godot --headless res://battle/battle.tscn -- --autoplay
 
 var sidecar_url := "http://127.0.0.1:%d" % (OS.get_environment("POKE_SIDECAR_PORT").to_int() if OS.has_environment("POKE_SIDECAR_PORT") else 8765)
+const Items := preload("res://state/item_catalog.gd")
+const MEDICINES := ["potion", "super_potion", "revive"]
 const BALL_ORDER := ["poke", "great", "ultra", "master"]
 const BALL_NAMES := {"poke": "Poké Ball", "great": "Great Ball", "ultra": "Ultra Ball", "master": "Master Ball"}
 const TYPE_COLORS := {
@@ -21,6 +23,11 @@ const TYPE_COLORS := {
 }
 const VIEW_W := 1280.0
 const VIEW_H := 720.0
+const BALL_REST := Vector2(258, 266)
+const BALL_IMPACT := Vector2(258, 218)
+const CAPTURE_AMBER := Color("ffe69d")
+const CAPTURE_MINT := Color("9ff5c9")
+const CAPTURE_CORAL := Color("ff9676")
 
 var autoplay := false
 var debug_events := false
@@ -40,6 +47,8 @@ var response_deadline := 0
 var exp_bar: ProgressBar
 const Tutor := preload("res://state/move_tutor.gd")
 const PartyPanel := preload("res://overworld/party_panel.gd")
+const MenuNav := preload("res://state/menu_navigation.gd")
+const BadgeCeremony := preload("res://battle/badge_ceremony.gd")
 
 # --- Battle presentation state ---
 var event_queue: Array = []
@@ -87,12 +96,21 @@ var move_grid: GridContainer
 var party_panel: PanelContainer
 var party_back_button: Button
 var bag_panel: PanelContainer
-var bag_buttons: Array = []
+var bag_buttons: Array[Button] = []
+var bag_title: Label
+var bag_help: Label
+var medicine_selected := ""
+var used_medicine: Array[String] = []
 var bag_button: Button
 var run_button: Button
 var ball_sprite: TextureRect
-var sparkle_particles: CPUParticles2D
-var burst_particles: CPUParticles2D
+var _capture_fx: Control
+var _capture_fx_tween: Tween
+var _capture_fx_progress := 1.0
+var _capture_fx_center := Vector2.ZERO
+var _capture_fx_color := Color.WHITE
+var _capture_fx_spread := 0.0
+var _capture_fx_stars := false
 var battle_bg: TextureRect
 var wild_mode := false
 var trainer_mode := false
@@ -102,6 +120,8 @@ var _battle_settled := false
 var caught_received := false
 var participants: Array[int] = []
 var fainted_slots: Array = []  # player mons that fainted this battle (no XP)
+var _active_participant_slot := -1
+var _progression_notices: Array[String] = []
 var fled_received := false
 var move_buttons: Array = []
 var party_buttons: Array = []
@@ -112,6 +132,7 @@ var weather_tint: ColorRect
 var rain_particles: CPUParticles2D
 var snow_particles: CPUParticles2D
 var cry_player: AudioStreamPlayer
+var badge_ceremony  # live BadgeCeremony overlay while a gym ceremony is up
 var enemy_base_pos := Vector2(120, 90)
 var player_base_pos := Vector2(770, 120)
 var test_battle := false  # --test-battle: hidden QA teams (burn/weather/Dynamax)
@@ -127,11 +148,13 @@ func _ready() -> void:
 
 	_build_scene()
 	_start_idle_bobs()
+	GameState.sync_journal_species()
 	before_battle = {
 		"party": GameState.party.duplicate(true),
 		"storage_size": GameState.storage.size(),
 		"ball_counts": GameState.ball_counts.duplicate(),
 		"caught_species": GameState.caught_species.duplicate(),
+		"journal_species": GameState.journal_species.duplicate(),
 		"total_caught": GameState.total_caught,
 	}
 
@@ -232,7 +255,8 @@ func _make_button(text: String) -> Button:
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", pressed)
 	b.add_theme_stylebox_override("disabled", disabled)
-	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.add_theme_color_override("font_focus_color", Color(0.12, 0.12, 0.16))
+	MenuNav.style_button(b)
 	return b
 
 
@@ -368,46 +392,20 @@ func _build_scene() -> void:
 
 	# Thrown-ball sprite for catch animations (hidden until a catch attempt).
 	ball_sprite = TextureRect.new()
-	ball_sprite.position = Vector2(258, 218)
+	ball_sprite.position = BALL_IMPACT
 	ball_sprite.size = Vector2(64, 64)
 	ball_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ball_sprite.stretch_mode = TextureRect.STRETCH_SCALE
 	ball_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	ball_sprite.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ball_sprite.pivot_offset = Vector2(32, 32)
 	ball_sprite.visible = false
 	add_child(ball_sprite)
 
-	# Capture sparkles (success) and red burst particles (breakout)
-	sparkle_particles = CPUParticles2D.new()
-	sparkle_particles.amount = 18
-	sparkle_particles.lifetime = 0.7
-	sparkle_particles.one_shot = true
-	sparkle_particles.explosiveness = 0.9
-	sparkle_particles.direction = Vector2(0, -1)
-	sparkle_particles.spread = 70.0
-	sparkle_particles.gravity = Vector2(0, 60)
-	sparkle_particles.initial_velocity_min = 40.0
-	sparkle_particles.initial_velocity_max = 110.0
-	sparkle_particles.scale_amount_min = 2.0
-	sparkle_particles.scale_amount_max = 4.0
-	sparkle_particles.color = Color(1.0, 0.95, 0.6, 0.9)
-	sparkle_particles.emitting = false
-	add_child(sparkle_particles)
-	burst_particles = CPUParticles2D.new()
-	burst_particles.amount = 24
-	burst_particles.lifetime = 0.6
-	burst_particles.one_shot = true
-	burst_particles.explosiveness = 0.9
-	burst_particles.direction = Vector2(0, -1)
-	burst_particles.spread = 80.0
-	burst_particles.gravity = Vector2(0, 120)
-	burst_particles.initial_velocity_min = 60.0
-	burst_particles.initial_velocity_max = 160.0
-	burst_particles.scale_amount_min = 2.0
-	burst_particles.scale_amount_max = 4.0
-	burst_particles.color = Color(1.0, 0.35, 0.3, 0.9)
-	burst_particles.emitting = false
-	add_child(burst_particles)
+	_capture_fx = Control.new()
+	_capture_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_capture_fx)
+	_capture_fx.draw.connect(_draw_capture_fx)
 
 	var enemy_info := _info_panel(Vector2(24, 18), Vector2(380, 100))
 	enemy_name_label = enemy_info.name
@@ -537,6 +535,8 @@ func _build_dialogue() -> void:
 	dynamax_check.text = "Dynamax"
 	dynamax_check.add_theme_font_size_override("font_size", 20)
 	dynamax_check.add_theme_color_override("font_color", Color(0.12, 0.12, 0.16))
+	dynamax_check.add_theme_color_override("font_focus_color", Color(0.12, 0.12, 0.16))
+	MenuNav.style_button(dynamax_check)
 	header.add_child(dynamax_check)
 	var header_spacer := Control.new()
 	header_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -594,31 +594,33 @@ func _build_party_panel() -> void:
 
 
 func _build_bag_panel() -> void:
-	# Centered modal card for choosing a Poké Ball (wild battles only).
 	bag_panel = PanelContainer.new()
-	bag_panel.position = Vector2(380, 170)
-	bag_panel.size = Vector2(520, 360)
-	bag_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.98, 0.97, 0.94, 0.98)))
+	bag_panel.add_theme_stylebox_override("panel", _panel_style(Color("fffaeb")))
 	bag_panel.visible = false
 	add_child(bag_panel)
-
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 7)
 	bag_panel.add_child(vbox)
-	vbox.add_child(_make_label("Bag — Poké Balls", 24))
-
-	for i in range(BALL_ORDER.size()):
-		var b := _make_button("—")
-		b.custom_minimum_size = Vector2(0, 50)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.pressed.connect(_on_ball_button.bind(i))
-		vbox.add_child(b)
-		bag_buttons.append(b)
-
+	bag_title = _make_label("Bag", 25)
+	vbox.add_child(bag_title)
+	for i in range(BALL_ORDER.size() + MEDICINES.size()):
+		var button := _make_button("")
+		button.custom_minimum_size = Vector2(0, 47)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.add_theme_font_size_override("font_size", 20)
+		button.add_theme_constant_override("icon_max_width", 34)
+		button.add_theme_constant_override("h_separation", 14)
+		button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		button.pressed.connect(_on_bag_row.bind(i))
+		vbox.add_child(button)
+		bag_buttons.append(button)
+	bag_help = _make_label("", 17, Color("355354"))
+	bag_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bag_help.custom_minimum_size = Vector2(552, 54)
+	vbox.add_child(bag_help)
 	var back_button := _make_button("Back")
-	back_button.custom_minimum_size = Vector2(140, 40)
-	back_button.pressed.connect(func() -> void: _hide_menu())
+	back_button.custom_minimum_size = Vector2(140, 42)
+	back_button.pressed.connect(_bag_back)
 	vbox.add_child(back_button)
 
 
@@ -792,15 +794,28 @@ func _interrupt(reason: String) -> void:
 	popup.ok_button_text = "Return to map"
 	popup.confirmed.connect(_cancel_battle)
 	popup.canceled.connect(_cancel_battle)
+	var return_button := popup.get_ok_button()
+	MenuNav.style_button(return_button)
+	return_button.gui_input.connect(func(event: InputEvent) -> void:
+		var key := event as InputEventKey
+		if key != null and key.pressed and not key.echo and key.keycode in [KEY_E, KEY_Z]:
+			return_button.accept_event()
+			popup.confirmed.emit()
+	)
 	add_child(popup)
 	popup.popup_centered()
+	return_button.grab_focus()
 
 
 func _cancel_battle() -> void:
+	for item in used_medicine:
+		GameState.add_item(item)
+	used_medicine.clear()
 	GameState.party = before_battle.party
 	GameState.storage.resize(before_battle.storage_size)
 	GameState.ball_counts = before_battle.ball_counts
 	GameState.caught_species = before_battle.caught_species
+	GameState.journal_species = before_battle.journal_species
 	GameState.total_caught = before_battle.total_caught
 	GameState.pending_wild = {}
 	GameState.pending_trainer = {}
@@ -883,6 +898,10 @@ func _start_battle() -> void:
 		"caughtSpeciesCount": GameState.caught_species.size(),
 		"hasFirstBadge": GameState.has_first_badge,
 	}
+	var stock := {}
+	for item: String in MEDICINES:
+		stock[item] = GameState.item_count(item)
+	battle_setup["medicine"] = stock
 	if allow_dynamax:
 		battle_setup["allowDynamax"] = true
 	_http(HTTPClient.METHOD_POST, "/battles", battle_setup, "start")
@@ -944,23 +963,38 @@ func _send_choice(choice: Dictionary) -> void:
 	_http(HTTPClient.METHOD_POST, "/battles/%s/choice" % battle_id, {"choice": choice}, "choice")
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or not event.pressed or event.echo:
+func _input(event: InputEvent) -> void:
+	var key_event := event as InputEventKey
+	if key_event == null or interrupted or is_instance_valid(badge_ceremony):
 		return
-	var key := (event as InputEventKey).keycode
+	var key := key_event.keycode if key_event.keycode != KEY_NONE else key_event.physical_keycode
 	if key == KEY_TAB:
-		_toggle_log()
+		get_viewport().set_input_as_handled()
+		if event.pressed and not event.echo:
+			_toggle_log()
+		return
+	if battle_done:
+		return
+	var menu: Control = main_menu
+	var back := Callable()
+	if move_area.visible:
+		menu = move_area
+		back = _hide_menu
+	elif party_panel.visible:
+		menu = party_panel
+		if not _force_switch_needed():
+			back = _hide_menu
+	elif bag_panel.visible:
+		menu = bag_panel
+		back = _bag_back
+	if MenuNav.handle_key(event, menu, back) or not event.pressed or event.echo:
 		return
 	if move_area.visible:
-		match key:
-			KEY_1: _on_move_button(0)
-			KEY_2: _on_move_button(1)
-			KEY_3: _on_move_button(2)
-			KEY_4: _on_move_button(3)
-			KEY_ESCAPE: _hide_menu()
-	elif key == KEY_F:
+		if key >= KEY_1 and key <= KEY_4:
+			_on_move_button(key - KEY_1)
+	elif key == KEY_F and not fight_button.disabled:
 		_show_moves()
-	elif key == KEY_P:
+	elif key == KEY_P and not pokemon_button.disabled:
 		_show_party()
 
 
@@ -1011,53 +1045,55 @@ func _present(ev: Dictionary) -> void:
 	match type:
 		"error":
 			_set_dialogue(String(ev.get("message", "Please choose another action.")))
-			await _wait(1.0)
+			await _wait(0.65)
 		"request":
 			response_deadline = 0
 			pending_request = ev.get("request", {})
 			var side_req: Dictionary = pending_request.get("side", {})
 			party_cache = side_req.get("pokemon", [])
 			if not pending_request.get("teamPreview", false) and not _force_switch_needed():
-				var slot := _active_slot()
-				if not participants.has(slot):
-					participants.append(slot)
+				_track_participant(_active_slot())
 			_refresh_exp()
-			await _wait(0.05)
 		"turn":
 			_set_dialogue("Turn %d" % int(ev.get("turn", 0)))
-			await _wait(0.45)
 		"move":
 			var side := String(ev.get("side", "p1"))
+			GameAudio.play_move(ev)
 			_set_dialogue("%s used %s!" % [String(ev.get("pokemon", "?")), String(ev.get("move", "?"))])
 			await _lunge(side)
-			await _wait(0.30)
+			await _wait(0.10)
 		"damage", "heal":
 			var ref := String(ev.get("target", ev.get("pokemon", "")))
 			_update_hp_from_event(ref, ev)
 			if type == "damage":
-				GameAudio.play_effect("hit")
-				await _flash_side(_side_of_ref(ref))
+				GameAudio.play_effect("hit", 0.93 if ref.begins_with("p1") else 1.08, -4.0)
 				_set_dialogue("%s took damage!" % String(ev.get("pokemon", "?")))
+				await _flash_side(_side_of_ref(ref))
 			else:
 				_set_dialogue("%s recovered HP!" % String(ev.get("pokemon", "?")))
-			await _wait(0.40)
+			await _wait(0.18)
 		"status":
 			var side := _side_of_ref(String(ev.get("target", "")))
 			side_status[side] = String(ev.get("status", ""))
 			_refresh_panels()
 			_set_dialogue("%s was %s!" % [String(ev.get("pokemon", "?")), _status_words(String(ev.get("status", "")))])
-			await _wait(0.45)
+			await _wait(0.28)
 		"curestatus":
 			var side := _side_of_ref(String(ev.get("target", "")))
 			side_status[side] = ""
 			_refresh_panels()
 			_set_dialogue("%s recovered from its condition!" % String(ev.get("pokemon", "?")))
-			await _wait(0.40)
+			await _wait(0.25)
 		"weather":
-			_apply_weather(String(ev.get("weather", "none")))
-			await _wait(0.45)
+			if not bool(ev.get("upkeep", false)):
+				_apply_weather(String(ev.get("weather", "none")))
+				await _wait(0.24)
 		"switch", "drag":
 			var side := String(ev.get("side", "p1"))
+			if side == "p1" and ev.has("partyIndex"):
+				_track_participant(int(ev.partyIndex))
+			elif side == "p2":
+				_track_participant(_active_participant_slot)
 			_load_species(side, String(ev.get("species", "")), ev.get("shiny", false))
 			side_name[side] = ("★ " if ev.get("shiny", false) else "") + String(ev.get("pokemon", ""))
 			if ev.get("level") != null:
@@ -1075,24 +1111,27 @@ func _present(ev: Dictionary) -> void:
 			else:
 				_set_dialogue("%s sent out %s!" % [_side_display_name(side), String(ev.get("species", "?"))] if side == "p2" else "Go, %s!" % String(ev.get("pokemon", "?")))
 				await _enter_animation(side)
-			await _wait(0.25)
+			await _wait(0.16)
 		"faint":
 			var side := _side_of_ref(String(ev.get("target", "")))
 			side_hp[side] = 0.0
 			_refresh_panels()
 			_set_dialogue("%s fainted!" % String(ev.get("pokemon", "?")))
 			await _faint_animation(side)
-			await _wait(0.45)
 			if side == "p1":
-				fainted_slots.append(int(ev.get("partyIndex", _active_slot())))
+				var slot := int(ev.get("partyIndex", _active_slot()))
+				fainted_slots.append(slot)
+				if slot == _active_participant_slot:
+					_active_participant_slot = -1
 			elif side == "p2":
-				await _present_xp_lines(_award_xp_for(String(side_species.get("p2", "")), int(side_level["p2"])))
+				_award_xp_for(String(side_species.get("p2", "")), int(side_level["p2"]))
+			await _wait(0.18)
 		"dynamax":
 			var side := _side_of_ref(String(ev.get("target", "")))
 			GameAudio.play_effect("power")
 			_set_dialogue("%s Dynamaxed!" % String(ev.get("pokemon", "?")))
 			await _scale_sprite(side, 1.55)
-			await _wait(0.45)
+			await _wait(0.25)
 		"dynamaxend":
 			var side := _side_of_ref(String(ev.get("target", "")))
 			await _scale_sprite(side, 1.0)
@@ -1103,33 +1142,49 @@ func _present(ev: Dictionary) -> void:
 				await _scale_sprite(side, 1.0)
 		"ability":
 			_set_dialogue("%s's %s activated!" % [String(ev.get("pokemon", "?")), String(ev.get("ability", "?"))])
-			await _wait(0.40)
+			await _wait(0.24)
 		"cant":
 			_set_dialogue("%s can't move! (%s)" % [String(ev.get("pokemon", "?")), String(ev.get("reason", ""))])
-			await _wait(0.45)
+			await _wait(0.30)
 		"supereffective":
 			_set_dialogue("It's super effective!")
-			await _wait(0.35)
+			await _wait(0.24)
 		"resisted":
 			_set_dialogue("It's not very effective…")
-			await _wait(0.35)
+			await _wait(0.24)
 		"immune":
 			_set_dialogue("It doesn't affect the target…")
-			await _wait(0.35)
+			await _wait(0.30)
 		"crit":
 			_set_dialogue("A critical hit!")
-			await _wait(0.35)
+			await _wait(0.24)
 		"miss":
 			_set_dialogue("%s avoided the attack!" % String(ev.get("target", "?")))
-			await _wait(0.40)
+			await _wait(0.30)
 		"fail":
-			await _wait(0.25)
+			_set_dialogue("The move failed!")
+			await _wait(0.24)
 		"boost":
 			_set_dialogue("%s's %s %s!" % [String(ev.get("pokemon", "?")), _stat_words(String(ev.get("stat", ""))), "rose" if int(ev.get("change", 1)) > 0 else "fell"])
-			await _wait(0.30)
+			await _wait(0.22)
 		"unboost":
 			_set_dialogue("%s's %s fell!" % [String(ev.get("pokemon", "?")), _stat_words(String(ev.get("stat", "")))])
-			await _wait(0.30)
+			await _wait(0.22)
+		"medicine":
+			var item := String(ev.item)
+			var slot := int(ev.partyIndex)
+			if slot >= 0 and slot < GameState.party.size():
+				fainted_slots.erase(slot)
+				GameState.party[slot].hp_frac = float(ev.hp) / float(ev.maxhp)
+			if GameState.consume_item(item):
+				used_medicine.append(item)
+			if ev.active:
+				_update_hp_from_event("p1a", ev)
+			GameAudio.play_effect("heal")
+			var message := "%s restored %d HP to %s." % [Items.title(item), int(ev.restored), ev.pokemon]
+			_set_dialogue(message)
+			_append_battle_log(message)
+			await _wait(0.55)
 		"catch_begin":
 			var ball := String(ev.get("ball", "poke"))
 			GameState.ball_counts[ball] = maxi(0, int(GameState.ball_counts.get(ball, 0)) - 1)
@@ -1145,60 +1200,29 @@ func _present(ev: Dictionary) -> void:
 				hp_frac = float(ev.get("hp", 0)) / float(ev.get("maxhp", 1))
 			# Catch XP goes to the pre-catch party (Gen 8 Exp All rules:
 			# the caught Pokemon itself does not gain from its capture).
-			var catch_xp_lines := _award_xp_for(String(GameState.pending_wild.get("species", "")), int(GameState.pending_wild.get("level", 5)))
+			_award_xp_for(String(GameState.pending_wild.get("species", "")), int(GameState.pending_wild.get("level", 5)))
 			if GameState.party.size() >= 6:
-				catch_xp_lines.append("%s was sent to PC storage." % caught_species)
+				_record_progression(["%s was sent to PC storage." % caught_species])
 			GameState.add_caught(GameState.pending_wild, hp_frac)
 			_set_dialogue("Gotcha! %s was caught!" % caught_species)
 			_play_cry_for("p2", _slug(caught_species))
 			_tech_log("caught %s (party size now %d)" % [caught_species, GameState.party.size()])
-			ball_sprite.modulate = Color(2.0, 2.0, 1.4)
-			sparkle_particles.position = Vector2(290, 318)
-			sparkle_particles.restart()
-			var glow := create_tween()
-			glow.tween_property(ball_sprite, "modulate", Color.WHITE, 0.5)
-			glow.tween_property(ball_sprite, "scale", Vector2(1.18, 1.18), 0.12)
-			glow.tween_property(ball_sprite, "scale", Vector2.ONE, 0.18)
-			await glow.finished
-			await _wait(0.5)
-			await _present_xp_lines(catch_xp_lines)
+			await _present_catch_success()
 		"catch_fail":
-			# breakout: red burst, Pokemon reforms expanding out of the ball
-			burst_particles.position = Vector2(290, 300)
-			burst_particles.restart()
-			enemy_sprite.visible = true
-			enemy_sprite.pivot_offset = enemy_sprite.size * 0.5
-			enemy_sprite.scale = Vector2(0.06, 0.06)
-			enemy_sprite.modulate = Color(2.2, 0.45, 0.45, 0.9)
-			_play_cry_for("p2", _slug(String(ev.get("species", ""))))
-			var rel := create_tween().set_parallel(true)
-			rel.tween_property(enemy_sprite, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			rel.tween_property(enemy_sprite, "modulate", Color.WHITE, 0.45)
-			await rel.finished
-			ball_sprite.visible = false
-			var fail_msgs := [
-				"Oh, no! The Pokémon broke free!",
-				"Darn! The Pokémon broke free!",
-				"Aww! It appeared to be caught!",
-				"Aargh! Almost had it!",
-			]
-			_set_dialogue(String(fail_msgs[clampi(int(ev.get("shakes", 0)), 0, 3)]))
-			await _wait(0.5)
+			await _present_catch_failure(ev)
 		"fled":
 			fled_received = true
 			ball_sprite.visible = false
 			_set_dialogue("Ran away safely!")
-			await _wait(0.4)
+			await _wait(0.48)
 		"flee_fail":
 			_set_dialogue("Can't escape!")
-			await _wait(0.4)
+			await _wait(0.30)
 		"win", "tie":
 			await _end_battle(ev)
 		"raw":
 			if debug_events:
 				print("[battle-raw] ", ev.get("line", ""))
-		_:
-			await _wait(0.22)
 
 
 func _end_battle(ev: Dictionary) -> void:
@@ -1208,44 +1232,114 @@ func _end_battle(ev: Dictionary) -> void:
 	battle_done = true
 	_apply_party_hp(ev.get("party_hp"))
 	var won: bool = ev.get("winner", "") == "Ash"
-	var lines: Array = []
-	if not (caught_received or fled_received):
-		if ev.type == "tie":
-			lines.append("The battle ended in a tie.")
-		elif won:
-			GameAudio.play_effect("victory")
-			lines.append("You defeated %s!" % enemy_name if trainer_mode else "Victory!")
-		else:
-			lines.append("You lost to %s!" % enemy_name if trainer_mode else "You lost! Everything went black…")
+	var outcome := ""
+	if caught_received:
+		outcome = "Caught %s!" % String(GameState.pending_wild.get("species", side_species["p2"]))
+	elif fled_received:
+		outcome = "Ran away safely!"
+	elif ev.type == "tie":
+		outcome = "The battle ended in a tie."
+	elif won:
+		GameAudio.play_effect("victory")
+		outcome = "You defeated %s!" % enemy_name if trainer_mode else "Victory!"
+	else:
+		outcome = "You lost to %s!" % enemy_name if trainer_mode else "You lost the battle!"
+	var lines: Array[String] = []
 	if not (wild_mode or trainer_mode):
-		await _present_xp_lines(lines)
+		await _present_battle_results(outcome, lines)
 		return
 	if not GameState.has_usable_party():
 		GameState.heal_party()
 		GameState.return_tile = Vector2i(8, 13)
 		lines.append("Back in Aurea Town, your team fully recovered.")
+	var ceremony_info := {}
 	if trainer_mode and won:
 		var trainer_id := String(GameState.pending_trainer.get("id", "lia_route1"))
 		var reward := int(GameState.pending_trainer.get("reward", 300))
+		var is_gym_battle := _is_gym_trainer(trainer_id, GameState.pending_trainer)
+		var first_gym_win := is_gym_battle and _is_first_gym_win(trainer_id)
 		if not GameState.defeated_trainers.has(trainer_id):
 			GameState.defeated_trainers.append(trainer_id)
 		GameState.money += reward
 		lines.append("You earned ₽%d!" % reward)
-		if trainer_id == "aurea_gym" and not GameState.has_first_badge:
+		if trainer_id == "aurea_gym" and first_gym_win:
 			GameState.has_first_badge = true
-			lines.append("You earned the Grove Badge!")
-			lines.append("Wild Pokémon are easier to catch. You can Dynamax in trainer rematches!")
+		if is_gym_battle:
+			ceremony_info = _badge_ceremony_info(trainer_id, first_gym_win, reward)
 	var previous := GameState.party.duplicate(true)
-	lines.append_array(GameState.check_evolutions())
-	lines.append_array(_learn_moves(previous))
+	_record_progression(GameState.check_evolutions())
+	_record_progression(_learn_moves(previous))
 	if not fled_received:
 		GameState.battles_completed += 1
 	GameState.pending_trainer = {}
 	GameState.pending_wild = {}
 	GameState.autosave()
-	await _present_xp_lines(lines)
-	await _wait(0.6)
+	for line: String in lines:
+		_append_battle_log(line)
+	if not fled_received:
+		await _present_battle_results(outcome, lines)
+	if not ceremony_info.is_empty():
+		await _present_badge_ceremony(ceremony_info)
 	get_tree().change_scene_to_file("res://overworld/overworld.tscn")
+
+
+func _is_gym_trainer(trainer_id: String, data: Dictionary) -> bool:
+	return trainer_id in ["aurea_gym", "tide_gym"] or bool(data.get("gym", false))
+
+
+func _is_first_gym_win(trainer_id: String) -> bool:
+	if GameState.defeated_trainers.has(trainer_id):
+		return false
+	if trainer_id == "aurea_gym" and GameState.has_first_badge:
+		return false
+	return true
+
+
+func _badge_ceremony_info(trainer_id: String, first_win: bool, reward: int) -> Dictionary:
+	var is_tide := trainer_id == "tide_gym"
+	var badge_name := "Tide Badge" if is_tide else "Grove Badge"
+	var perks := ""
+	var next_text := ""
+	var quote := ""
+	if first_win:
+		if is_tide:
+			perks = "✓  Both badges collected\n✓  Tidewatch Lift unlocked"
+			next_text = "Next:  Take the west lift back to Route 1"
+			quote = "You made it from the low reeds to the highest tide. The lift is yours."
+		else:
+			perks = "✓  Trail south of Route 1 is now open\n✓  Dynamax unlocked in trainer battles\n✓  Wild Pokémon are easier to catch"
+			next_text = "Next:  Head south — take the trail below Route 1"
+			quote = "A badge is a promise. Take good care of the team that earned it."
+	else:
+		perks = "Rematch clear — your %s is already in the case.\nNo new badge this time." % badge_name
+		next_text = "Next:  " + ("Take the west lift back to Route 1" if is_tide else "Head south — take the trail below Route 1")
+		quote = "A clean win. Come back sharper and I'll be waiting."
+	return {
+		"gym_id": trainer_id,
+		"badge_kind": "tide" if is_tide else "grove",
+		"badge_name": badge_name,
+		"trainer_name": enemy_name,
+		"reward": reward,
+		"is_first_win": first_win,
+		"perks": perks,
+		"next_destination": next_text,
+		"quote": quote,
+		"reveal_seconds": 1.35 if first_win else 0.65,
+	}
+
+
+func _present_badge_ceremony(info: Dictionary) -> void:
+	var ceremony = BadgeCeremony.new()
+	ceremony.name = "BadgeCeremony"
+	ceremony.setup(info)
+	badge_ceremony = ceremony
+	_set_main_menu_enabled(false)
+	_hide_menu()
+	add_child(ceremony)
+	move_child(ceremony, get_child_count() - 1)
+	_tech_log("badge ceremony shown gym=%s first=%s" % [String(info.get("gym_id", "")), str(bool(info.get("is_first_win", false)))])
+	await ceremony.dismissed
+	badge_ceremony = null
 
 
 func _learn_moves(previous: Array) -> Array:
@@ -1291,52 +1385,125 @@ func _present_catch_begin(ev: Dictionary) -> void:
 	var path := "res://assets/balls/%s.png" % ball
 	if ResourceLoader.exists(path):
 		ball_sprite.texture = load(path)
+	else:
+		ball_sprite.texture = preload("res://assets/balls/poke.png")
+	var critical := bool(ev.get("critical", false))
 	ball_sprite.visible = true
 	ball_sprite.modulate = Color.WHITE
-	ball_sprite.rotation = 0.0
 	ball_sprite.scale = Vector2.ONE
-	ball_sprite.position = Vector2(950, 460)
+	var hand := Vector2(895, 366)
+	ball_sprite.position = hand
 	GameAudio.play_effect("throw")
 	_set_dialogue("You used the %s!" % _ball_display_name(ball))
-	# throw: spin through the air to the target's centre (290,250)
-	var tw := create_tween().set_parallel(true)
-	tw.tween_property(ball_sprite, "position", Vector2(258, 218), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(ball_sprite, "scale", Vector2(0.85, 0.85), 0.45)
-	tw.tween_property(ball_sprite, "rotation_degrees", 360.0, 0.45)
-	await tw.finished
+	var flight := create_tween()
+	flight.tween_method(func(progress: float) -> void:
+		ball_sprite.position = hand.lerp(BALL_IMPACT, progress) - Vector2(0, 118.0 * sin(PI * progress))
+		ball_sprite.rotation = -TAU * progress
+	, 0.0, 1.0, 0.30)
+	await flight.finished
 	ball_sprite.rotation = 0.0
-	# impact: target flashes red and collapses shrinking into the ball
+	_pulse_capture_fx(BALL_IMPACT, CAPTURE_MINT if critical else CAPTURE_AMBER, 54.0, 0.20)
 	enemy_sprite.pivot_offset = enemy_sprite.size * 0.5
-	var suck := create_tween().set_parallel(true)
-	suck.tween_property(enemy_sprite, "modulate", Color(2.2, 0.45, 0.45, 1.0), 0.12)
-	suck.tween_property(enemy_sprite, "scale", Vector2(0.06, 0.06), 0.35).set_delay(0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	await suck.finished
+	var absorb := create_tween().set_parallel(true)
+	absorb.tween_property(enemy_sprite, "modulate", Color(1.65, 1.22, 0.88, 0.70), 0.15)
+	absorb.tween_property(enemy_sprite, "scale", Vector2(0.05, 0.05), 0.17).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await absorb.finished
 	enemy_sprite.visible = false
-	# ball drops to the platform surface and settles
-	var drop := create_tween().set_parallel(true)
-	drop.tween_property(ball_sprite, "position", Vector2(258, 266), 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	drop.tween_property(ball_sprite, "scale", Vector2.ONE, 0.28)
+	enemy_placeholder.hide()
+	if critical:
+		_set_dialogue("A critical capture!")
+		GameAudio.play_effect("shake", 1.28, -3.0)
+	var drop := create_tween()
+	drop.tween_property(ball_sprite, "position", BALL_REST, 0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	drop.tween_callback(_pulse_capture_fx.bind(BALL_REST, CAPTURE_AMBER, 46.0, 0.20, false))
+	drop.tween_property(ball_sprite, "position", BALL_REST - Vector2(0, 18), 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	drop.parallel().tween_property(ball_sprite, "scale", Vector2(0.92, 1.08), 0.09)
+	drop.tween_property(ball_sprite, "position", BALL_REST, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	drop.parallel().tween_property(ball_sprite, "scale", Vector2.ONE, 0.10)
+	drop.tween_interval(0.13)
 	await drop.finished
 
 
 func _present_catch_shake(ev: Dictionary) -> void:
 	if not ball_sprite.visible:
 		return
-	GameAudio.play_effect("shake")
+	var beat := int(ev.get("index", 1))
 	var breaking := bool(ev.get("breaks", false))
-	var amp := 22.0 if breaking else 11.0
-	if bool(ev.get("critical", false)):
-		_set_dialogue("A critical capture!")
-	# grounded wiggle on the platform (bigger hop on the breaking shake)
-	var tw := create_tween()
-	tw.tween_property(ball_sprite, "rotation_degrees", -amp, 0.09)
-	tw.tween_property(ball_sprite, "rotation_degrees", amp, 0.15)
-	tw.tween_property(ball_sprite, "rotation_degrees", 0.0, 0.10)
-	if breaking:
-		tw.tween_property(ball_sprite, "position:y", ball_sprite.position.y - 14.0, 0.12)
-		tw.tween_property(ball_sprite, "position:y", ball_sprite.position.y, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	await tw.finished
-	await _wait(0.10)
+	var critical := bool(ev.get("critical", false))
+	var direction := -1.0 if beat % 2 == 1 else 1.0
+	var amplitude := 21.0 if breaking else 9.0 + 3.0 * beat
+	var color := CAPTURE_MINT if critical else CAPTURE_AMBER
+	GameAudio.play_effect("shake", 0.90 + 0.10 * beat)
+	_pulse_capture_fx(BALL_REST, color, 51.0 + 10.0 * beat, 0.30)
+	var shake := create_tween()
+	shake.tween_property(ball_sprite, "rotation_degrees", direction * amplitude, 0.07)
+	shake.parallel().tween_property(ball_sprite, "position", BALL_REST + Vector2(direction * 4.0, -5.0), 0.07)
+	shake.tween_property(ball_sprite, "rotation_degrees", -direction * amplitude * 0.65, 0.10)
+	shake.parallel().tween_property(ball_sprite, "position", BALL_REST - Vector2(direction * 4.0, 0), 0.10)
+	shake.tween_property(ball_sprite, "rotation_degrees", 0.0, 0.07)
+	shake.parallel().tween_property(ball_sprite, "position", BALL_REST, 0.07)
+	shake.tween_interval(0.10 + 0.03 * beat)
+	await shake.finished
+
+
+func _present_catch_success() -> void:
+	_pulse_capture_fx(BALL_REST, CAPTURE_MINT, 96.0, 0.58, true)
+	ball_sprite.modulate = Color(1.7, 1.9, 1.4)
+	var settle := create_tween()
+	settle.tween_property(ball_sprite, "scale", Vector2(1.12, 1.12), 0.09)
+	settle.parallel().tween_property(ball_sprite, "modulate", Color.WHITE, 0.27)
+	settle.tween_property(ball_sprite, "scale", Vector2.ONE, 0.14)
+	settle.tween_interval(0.32)
+	await settle.finished
+
+
+func _present_catch_failure(ev: Dictionary) -> void:
+	var species := String(ev.get("species", ""))
+	_set_dialogue("The wild %s broke free!" % species)
+	_play_cry_for("p2", _slug(species))
+	_pulse_capture_fx(BALL_REST, CAPTURE_CORAL, 108.0, 0.40, true)
+	ball_sprite.hide()
+	enemy_placeholder.show()
+	enemy_sprite.visible = enemy_sprite.texture != null
+	enemy_sprite.modulate = Color(1.7, 0.77, 0.64, 0.9)
+	var destination := enemy_sprite.position
+	enemy_sprite.position += BALL_REST - BALL_IMPACT
+	var release := create_tween().set_parallel(true)
+	release.tween_property(enemy_sprite, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	release.tween_property(enemy_sprite, "position", destination, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	release.tween_property(enemy_sprite, "modulate", Color.WHITE, 0.30)
+	await release.finished
+	await _wait(0.19)
+
+
+func _pulse_capture_fx(ball_position: Vector2, color: Color, spread: float, seconds: float, stars := false) -> void:
+	if _capture_fx_tween != null and _capture_fx_tween.is_running():
+		_capture_fx_tween.kill()
+	_capture_fx_center = ball_position + ball_sprite.pivot_offset
+	_capture_fx_color = color
+	_capture_fx_spread = spread
+	_capture_fx_stars = stars
+	_capture_fx_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_capture_fx_tween.tween_method(func(progress: float) -> void:
+		_capture_fx_progress = progress
+		_capture_fx.queue_redraw()
+	, 0.0, 1.0, seconds)
+
+
+func _draw_capture_fx() -> void:
+	if _capture_fx_progress >= 1.0:
+		return
+	var tone := _capture_fx_color
+	tone.a *= 1.0 - _capture_fx_progress
+	for i: int in range(12):
+		var angle := TAU * float(i) / 12.0
+		var radius := lerpf(24.0, _capture_fx_spread, _capture_fx_progress)
+		var point := (_capture_fx_center + Vector2.from_angle(angle) * radius).snapped(Vector2(3, 3))
+		var pixel := 3.0 if i % 2 == 0 else 6.0
+		_capture_fx.draw_rect(Rect2(point - Vector2.ONE * pixel * 0.5, Vector2.ONE * pixel), tone)
+		if _capture_fx_stars and i % 2 == 0:
+			_capture_fx.draw_rect(Rect2(point - Vector2(6, 1.5), Vector2(12, 3)), tone)
+			_capture_fx.draw_rect(Rect2(point - Vector2(1.5, 6), Vector2(3, 12)), tone)
 
 
 func _set_dialogue(text: String) -> void:
@@ -1482,8 +1649,8 @@ func _lunge(side: String) -> void:
 	var offset := Vector2(46, -34) if side == "p1" else Vector2(-46, 34)
 	var start := tex.position
 	var tween := create_tween()
-	tween.tween_property(tex, "position", start + offset, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tween.tween_property(tex, "position", start, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_property(tex, "position", start + offset, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(tex, "position", start, 0.17).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	await tween.finished
 
 
@@ -1492,8 +1659,8 @@ func _flash_side(side: String) -> void:
 	if tex.texture == null:
 		return
 	var tween := create_tween()
-	tween.tween_property(tex, "modulate", Color(1.6, 0.5, 0.5), 0.07)
-	tween.tween_property(tex, "modulate", Color.WHITE, 0.18)
+	tween.tween_property(tex, "modulate", Color(1.6, 0.5, 0.5), 0.06)
+	tween.tween_property(tex, "modulate", Color.WHITE, 0.12)
 	await tween.finished
 
 
@@ -1504,8 +1671,8 @@ func _enter_animation(side: String) -> void:
 	tex.pivot_offset = tex.size * 0.5
 	var tween := create_tween()
 	tween.set_parallel(true)
-	tween.tween_property(tex, "modulate:a", 1.0, 0.35)
-	tween.tween_property(tex, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(tex, "modulate:a", 1.0, 0.24)
+	tween.tween_property(tex, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	await tween.finished
 
 
@@ -1513,8 +1680,8 @@ func _faint_animation(side: String) -> void:
 	var tex: TextureRect = player_sprite if side == "p1" else enemy_sprite
 	var tween := create_tween()
 	tween.set_parallel(true)
-	tween.tween_property(tex, "position:y", tex.position.y + 60.0, 0.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tween.tween_property(tex, "modulate:a", 0.0, 0.6)
+	tween.tween_property(tex, "position:y", tex.position.y + 52.0, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_property(tex, "modulate:a", 0.0, 0.32)
 	await tween.finished
 	tex.position.y -= 60.0
 
@@ -1523,7 +1690,7 @@ func _scale_sprite(side: String, amount: float) -> void:
 	var tex: TextureRect = player_sprite if side == "p1" else enemy_sprite
 	tex.pivot_offset = tex.size * 0.5
 	var tween := create_tween()
-	tween.tween_property(tex, "scale", Vector2(amount, amount), 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(tex, "scale", Vector2(amount, amount), 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	await tween.finished
 
 
@@ -1579,15 +1746,25 @@ func _play_cry_for(_side: String, species_slug: String) -> void:
 func _set_main_menu_enabled(enabled: bool) -> void:
 	fight_button.disabled = not enabled
 	pokemon_button.disabled = not enabled
-	bag_button.disabled = not enabled or not wild_mode
+	bag_button.disabled = not enabled or not _has_battle_items()
 	run_button.disabled = not enabled
+	if enabled and main_menu.visible:
+		var current := get_viewport().gui_get_focus_owner() as BaseButton
+		MenuNav.focus_first(main_menu, current)
 
 
 func _hide_menu() -> void:
+	var previous := fight_button
+	if bag_panel.visible:
+		previous = bag_button
+	elif party_panel.visible:
+		previous = pokemon_button
 	move_area.visible = false
 	main_menu.visible = true
 	party_panel.visible = false
 	bag_panel.visible = false
+	if not pending_request.is_empty():
+		MenuNav.focus_first(main_menu, previous)
 
 
 func _current_moves() -> Array:
@@ -1635,25 +1812,101 @@ func _prettify_move(id: String) -> String:
 	return " ".join(words)
 
 
-func _award_xp_for(species: String, level: int) -> Array:
+func _track_participant(slot: int) -> void:
+	if slot < 0:
+		return
+	_active_participant_slot = slot
+	if not participants.has(slot):
+		participants.append(slot)
+
+
+func _award_xp_for(species: String, level: int) -> void:
 	if species == "" or GameState.party.is_empty():
-		return []
+		return
 	var previous := GameState.party.duplicate(true)
 	var notices := GameState.award_xp(species, level, participants, fainted_slots)
 	participants.clear()
 	notices.append_array(_learn_moves(previous))
+	_record_progression(notices)
 	_refresh_exp()
 	_tech_log("XP from %s Lv%d: %s" % [species, level, str(notices)])
-	return notices
 
 
-func _present_xp_lines(lines: Array) -> void:
+func _record_progression(lines: Array) -> void:
 	for line: String in lines:
-		if line.contains(" grew to Lv. ") or line.contains(" evolved into "):
-			GameAudio.play_effect("level")
 		_append_battle_log(line)
-		_set_dialogue(line)
-		await _wait(0.85)
+		if not line.begins_with("XP   "):
+			_progression_notices.append(line)
+
+
+func _present_battle_results(outcome: String, extra_lines: Array[String]) -> void:
+	_set_dialogue(outcome)
+	var rows := extra_lines.duplicate()
+	var starting_party: Array = before_battle.party
+	for index: int in range(starting_party.size()):
+		var mon: Dictionary = GameState.party[index]
+		var gained := int(mon.get("xp", 0)) - int(starting_party[index].get("xp", 0))
+		if gained > 0:
+			rows.append("%s   +%d XP" % [String(mon.species), gained])
+	rows.append_array(_progression_notices)
+	if rows.is_empty():
+		await _wait(0.65)
+		return
+	if _progression_notices.any(func(line: String) -> bool:
+		return line.contains(" grew to Lv. ") or line.contains(" evolved into ")
+	):
+		GameAudio.play_effect("level")
+
+	var panel := PanelContainer.new()
+	panel.name = "BattleResults"
+	panel.position = Vector2(16, 546)
+	panel.size = Vector2(1248, 168)
+	var style := _panel_style(Color("213039"))
+	style.border_color = Color("a8ca9d")
+	panel.add_theme_stylebox_override("panel", style)
+	add_child(panel)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 7)
+	panel.add_child(body)
+	var heading := HBoxContainer.new()
+	body.add_child(heading)
+	var title := _make_label(outcome, 26, Color("f8f0cf"))
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(title)
+	var advance := _make_button("Continue")
+	advance.custom_minimum_size = Vector2(144, 36)
+	heading.add_child(advance)
+	advance.gui_input.connect(func(event: InputEvent) -> void:
+		var key := event as InputEventKey
+		if key != null and key.pressed and not key.echo and key.keycode in [KEY_E, KEY_Z]:
+			advance.accept_event()
+			advance.pressed.emit()
+	)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 3)
+	body.add_child(grid)
+	var advance_timer := Timer.new()
+	advance_timer.one_shot = true
+	advance_timer.timeout.connect(advance.pressed.emit)
+	panel.add_child(advance_timer)
+	advance.grab_focus()
+	const ROWS_PER_PAGE := 6
+	for offset: int in range(0, rows.size(), ROWS_PER_PAGE):
+		for entry: Node in grid.get_children():
+			grid.remove_child(entry)
+			entry.queue_free()
+		var count := mini(ROWS_PER_PAGE, rows.size() - offset)
+		advance.text = "Next" if offset + count < rows.size() else "Continue"
+		for i: int in range(count):
+			var line := _make_label(rows[offset + i], 20, Color("e1ecdd"))
+			line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			grid.add_child(line)
+		advance_timer.start(1.25 + 0.28 * count)
+		await advance.pressed
+		advance_timer.stop()
+	panel.queue_free()
 
 
 func _apply_party_hp(fracs: Variant) -> void:
@@ -1693,7 +1946,7 @@ func _move_tooltip(label: String, entry: Dictionary) -> String:
 
 
 func _show_moves() -> void:
-	if pending_request.is_empty() or battle_done:
+	if pending_request.is_empty() or battle_done or _force_switch_needed():
 		return
 	var moves := _current_moves()
 	if moves.is_empty():
@@ -1701,6 +1954,7 @@ func _show_moves() -> void:
 	move_area.visible = true
 	main_menu.visible = false
 	party_panel.visible = false
+	bag_panel.visible = false
 	dynamax_check.visible = _can_dynamax()
 	if not dynamax_check.visible:
 		dynamax_check.button_pressed = false
@@ -1743,6 +1997,12 @@ func _show_moves() -> void:
 		else:
 			b.visible = false
 			b.tooltip_text = ""
+	var first_move: BaseButton
+	for button: BaseButton in move_buttons:
+		if button.visible and not button.disabled:
+			first_move = button
+			break
+	MenuNav.focus_first(move_area, first_move)
 	if autoplay:
 		await _wait(0.15)
 		# QA wild battle: weaken the target first, then throw balls.
@@ -1768,7 +2028,8 @@ func _show_party() -> void:
 	if pending_request.is_empty() or battle_done:
 		return
 	move_area.visible = false
-	main_menu.visible = true
+	main_menu.visible = false
+	bag_panel.visible = false
 	var must_switch := _force_switch_needed()
 	party_back_button.visible = not must_switch
 	for i in range(party_buttons.size()):
@@ -1789,6 +2050,7 @@ func _show_party() -> void:
 		else:
 			b.visible = false
 	party_panel.visible = true
+	MenuNav.focus_first(party_panel)
 	if autoplay:
 		await _wait(0.15)
 		var first := _first_alive_bench()
@@ -1828,7 +2090,7 @@ func _on_move_button(index: int) -> void:
 	if index >= moves.size():
 		return
 	var entry: Dictionary = moves[index]
-	if bool(entry.get("disabled", false)):
+	if bool(entry.get("disabled", false)) or int(entry.get("pp", 1)) <= 0:
 		return
 	var choice := {"type": "move", "move": index + 1}
 	if dynamax_check.visible and dynamax_check.button_pressed and _can_dynamax():
@@ -1840,34 +2102,96 @@ func _ball_display_name(ball: String) -> String:
 	return String(BALL_NAMES.get(ball, ball))
 
 
+func _has_battle_items() -> bool:
+	for item: String in MEDICINES:
+		if GameState.item_count(item) > 0:
+			return true
+	return wild_mode and GameState.ball_counts.values().any(func(n): return n > 0)
+
+
+func _bag_back() -> void:
+	if medicine_selected.is_empty():
+		_hide_menu()
+	else:
+		_show_bag()
+
+
 func _show_bag() -> void:
-	if pending_request.is_empty() or battle_done or not wild_mode:
+	if pending_request.is_empty() or battle_done or _force_switch_needed() or _current_moves().is_empty():
 		return
-	if _force_switch_needed() or _current_moves().is_empty():
+	move_area.hide()
+	main_menu.hide()
+	party_panel.hide()
+	medicine_selected = ""
+	bag_title.text = "Bag    /    Wild encounter" if wild_mode else "Bag    /    Medicine"
+	bag_help.text = "Using medicine costs one turn. Choose a partner after selecting an item."
+	var odds: Dictionary = pending_request.get("catchOdds", {})
+	for i in bag_buttons.size():
+		var item: String = BALL_ORDER[i] if i < BALL_ORDER.size() else MEDICINES[i - BALL_ORDER.size()]
+		var count := GameState.item_count(item)
+		var button := bag_buttons[i]
+		var ball := item in BALL_ORDER
+		button.visible = count > 0 and (not ball or wild_mode)
+		if not button.visible:
+			continue
+		button.icon = Items.icon(item)
+		button.tooltip_text = Items.description(item)
+		button.disabled = false
+		button.text = "%s   ×%d" % [Items.title(item), count]
+		if ball and odds.has(item):
+			var probability := float(odds[item])
+			var rate := "100%" if probability >= 1.0 else ("<1%" if probability < 0.01 else "%d%%" % mini(99, roundi(probability * 100)))
+			button.text += "       Catch   %s" % rate
+			if not GameState.has_first_badge and int(side_level.p2) > int(side_level.p1):
+				bag_help.text = "Higher-level foe! Until the Grove Badge, switch to a partner at its level or higher for better odds. Medicine costs a turn."
+			else:
+				bag_help.text = "Low HP and status help. Sleep and freezing help most. Better balls raise the odds. Medicine costs a turn."
+		elif not ball:
+			button.text += "       " + ("Half HP if fainted" if item == "revive" else "+%d HP" % Items.MEDICINE_HP[item])
+	_center_bag()
+
+
+func _center_bag() -> void:
+	bag_panel.show()
+	bag_panel.size = Vector2(612, 0)
+	bag_panel.position = ((Vector2(VIEW_W, VIEW_H) - bag_panel.size) / 2.0).round()
+	MenuNav.focus_first(bag_panel)
+
+
+func _show_medicine_targets(item: String) -> void:
+	medicine_selected = item
+	bag_title.text = "%s    /    Choose a partner" % Items.title(item)
+	bag_help.text = "Revive a partner that fainted in this battle." if item == "revive" else Items.description(item)
+	for i in bag_buttons.size():
+		var button := bag_buttons[i]
+		button.visible = i < party_cache.size()
+		if not button.visible:
+			continue
+		var mon: Dictionary = party_cache[i]
+		var hp := String(mon.condition).split(" ")[0].split("/")
+		var fainted := String(mon.condition).ends_with(" fnt")
+		button.disabled = not fainted if item == "revive" else (fainted or hp.size() < 2 or hp[0] == hp[1])
+		button.icon = Items.icon(item)
+		button.tooltip_text = ""
+		button.text = "%s   ·   %s" % [String(mon.details).split(", ")[0], mon.condition]
+	_center_bag()
+
+
+func _on_bag_row(index: int) -> void:
+	if pending_request.is_empty() or not bag_panel.visible or not bag_buttons[index].visible or bag_buttons[index].disabled:
 		return
-	move_area.visible = false
-	main_menu.visible = true
-	party_panel.visible = false
-	for i in range(bag_buttons.size()):
-		var ball: String = BALL_ORDER[i]
-		var count := int(GameState.ball_counts.get(ball, 0))
-		var b: Button = bag_buttons[i]
-		b.text = "%s  x%d" % [_ball_display_name(ball), count]
-		b.disabled = count <= 0
-		b.visible = true
-	bag_panel.visible = true
+	if not medicine_selected.is_empty():
+		_send_choice({"type": "medicine", "item": medicine_selected, "partyIndex": int(party_cache[index].get("partyIndex", index))})
+	elif index < BALL_ORDER.size():
+		_throw_ball(BALL_ORDER[index])
+	else:
+		_show_medicine_targets(MEDICINES[index - BALL_ORDER.size()])
 
 
 func _throw_ball(ball: String) -> void:
 	if int(GameState.ball_counts.get(ball, 0)) <= 0:
 		return
 	_send_choice({"type": "catch", "ball": ball})
-
-
-func _on_ball_button(index: int) -> void:
-	if pending_request.is_empty() or not bag_panel.visible:
-		return
-	_throw_ball(BALL_ORDER[index])
 
 
 func _on_run_button() -> void:

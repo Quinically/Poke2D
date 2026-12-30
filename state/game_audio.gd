@@ -77,7 +77,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 ## Plays res://assets/audio/<cue>.wav (e.g. "blip_sign") on a pooled
 ## player, so short effects can overlap. Missing cues are skipped.
-func play_effect(cue: String) -> void:
+func play_effect(cue: String, pitch := 1.0, gain_db := 0.0) -> void:
 	if _headless or cue.is_empty() or cue.contains("/") or cue.contains("\\") or cue.contains(":"):
 		return
 	var path := EFFECTS_DIR + cue + ".wav"
@@ -93,7 +93,47 @@ func play_effect(cue: String) -> void:
 	if player == null:
 		return
 	player.stream = stream
+	player.pitch_scale = pitch
+	player.volume_db = gain_db
 	player.play()
+
+
+const ELEMENT_CUES := {
+	"Flying": "wind", "Rock": "ground", "Ghost": "dark",
+	"Dragon": "growl", "Fighting": "slam",
+	"Fairy": "fairy", "Electric": "electric", "Psychic": "psychic",
+	"Grass": "grass", "Water": "water", "Fire": "fire", "Ice": "ice",
+	"Poison": "poison", "Ground": "ground", "Steel": "steel",
+	"Bug": "bug", "Dark": "dark",
+}
+
+
+func move_cue(event: Dictionary) -> String:
+	match String(event.get("move", "")):
+		"Scratch", "Slash", "Fury Swipes", "Peck", "Fury Cutter", "Metal Claw":
+			return "claw"
+		"Quick Attack", "Extreme Speed", "Agility", "U-turn":
+			return "rush"
+		"Growl", "Howl", "Roar", "Snarl", "Screech":
+			return "growl"
+		"Sand Attack", "Tail Whip", "Leer", "String Shot", "Taunt":
+			return "debuff"
+		"Protect", "Max Guard", "Defense Curl", "Harden", "Work Up", "Swords Dance":
+			return "buff"
+	var fallback := "buff" if event.get("category") == "Status" else "slam"
+	return ELEMENT_CUES.get(event.get("moveType", ""), fallback)
+
+
+func play_move(event: Dictionary) -> void:
+	var move := String(event.get("move", ""))
+	if move.begins_with("Max ") or move.begins_with("G-Max "):
+		play_effect("move_max", 1.0, -6.0)
+	# Vary timbre without touching the random stream used for wild encounters.
+	var pitch := 0.94 + float(abs(move.hash()) % 15) / 100.0
+	if event.get("side") == "p2":
+		pitch *= 0.96
+	var power := int(event.get("power", 0))
+	play_effect("move_" + move_cue(event), pitch, -6.0 if power >= 75 else -8.0)
 
 
 func _next_sfx_player() -> AudioStreamPlayer:

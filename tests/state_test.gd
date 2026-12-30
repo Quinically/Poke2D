@@ -105,6 +105,17 @@ func _test_progression() -> void:
 	var battle_set: Dictionary = state.party_to_sets()[0]
 	_expect(battle_set.get("shiny", false), "The battle set retains the evolved Pokémon's shiny flag")
 	_expect(battle_set.ability == "Mirror Armor", "A hidden ability evolves into the hidden ability of the evolved species")
+	state.party.clear()
+	state.add_caught({"species":"Ralts", "level":19, "moves":["Confusion"]}, 1.0)
+	state.check_evolutions()
+	_expect(state.party[0].species == "Ralts", "Ralts waits for level 20")
+	state.party[0].level = 20
+	state.check_evolutions()
+	_expect(state.party[0].species == "Kirlia", "Ralts evolves at level 20")
+	var legacy := {"species":"Seedot", "level":10, "xp":1165, "moves":["Tackle"]}
+	var migrated: Dictionary = state._validated_members([legacy], 2)[0]
+	_expect(migrated.level == 10 and migrated.xp >= state.xp_for_level("medium-slow", 10)
+		and migrated.xp < state.xp_for_level("medium-slow", 11), "Seedot keeps progress across the growth correction")
 	state.free()
 
 

@@ -35,6 +35,7 @@ func _run() -> void:
 	_test_berry_regrowth()
 	_test_save_reload()
 	_test_objective_gates()
+	_test_scenery_rendering()
 	_finish()
 
 
@@ -67,6 +68,7 @@ func _reset_state() -> void:
 	_state.total_caught = 0
 	_state.money = 0
 	_state.potions = 0
+	_state.berries = 0
 	_state.ball_counts = {"poke": 5, "great": 0, "ultra": 0, "master": 0}
 	_state.has_first_badge = false
 	_state.battles_completed = 0
@@ -153,7 +155,6 @@ func _test_berry_regrowth() -> void:
 	_reset_state()
 	var bushes: Array = _scene.BERRY_BUSHES
 	var regrow: int = int(_scene.BERRY_REGROW_BATTLES)
-	var reward: int = int(_scene.BERRY_REWARD)
 	if not _expect(bushes.size() >= 2 and regrow > 0, "at least two berry bushes with regrowth configured"):
 		return
 	var bush_a: Vector2i = bushes[0]
@@ -162,7 +163,7 @@ func _test_berry_regrowth() -> void:
 	_expect(_scene._berry_ready(bush_a) and _scene._berry_ready(bush_b), "both bushes start ripe")
 
 	_gather(bush_a)
-	_expect(_state.money == reward, "harvesting pays the berry reward")
+	_expect(_state.berries == 1 and _state.money == 0, "harvesting adds one berry to the bag")
 	_expect(not _scene._berry_ready(bush_a), "harvested bush A is regrowing")
 	_expect(_scene._berry_ready(bush_b), "bush B stays ripe after A is harvested")
 
@@ -174,7 +175,7 @@ func _test_berry_regrowth() -> void:
 	_expect(_scene._berry_ready(bush_a), "bush A ripe after %d completed battles" % regrow)
 	_expect(not _scene._berry_ready(bush_b), "bush B still regrowing on its own clock")
 	_gather(bush_a)
-	_expect(_state.money == reward * 3, "second harvest of A pays again")
+	_expect(_state.berries == 3 and _state.money == 0, "second harvest of A adds another berry")
 
 	_advance_battles(regrow - 2)
 	_expect(not _scene._berry_ready(bush_b), "bush B still regrowing one battle early")
@@ -182,7 +183,7 @@ func _test_berry_regrowth() -> void:
 	_advance_battles(1)
 	_expect(_scene._berry_ready(bush_b), "bush B ripe after %d completed battles" % regrow)
 	_gather(bush_b)
-	_expect(_state.money == reward * 4, "second harvest of B pays again")
+	_expect(_state.berries == 4 and _state.money == 0, "second harvest of B adds another berry")
 
 
 func _gather(bush: Vector2i) -> void:
@@ -210,6 +211,7 @@ func _test_save_reload() -> void:
 	_state.add_caught({"species": "Rookidee", "level": 6, "moves": ["Peck", "Growl"]}, 0.75)
 	_state.money = 4321
 	_state.potions = 2
+	_state.berries = 3
 	_state.ball_counts = {"poke": 7, "great": 1, "ultra": 0, "master": 0}
 	_state.defeated_trainers = ["lia_route1"]
 	_state.has_first_badge = true
@@ -228,7 +230,7 @@ func _test_save_reload() -> void:
 	_expect(_state.party.size() == 2 and _state.party[0].species == "Grookey"
 		and _state.party[1].species == "Rookidee" and int(_state.party[1].level) == 6,
 		"party survives save reload")
-	_expect(_state.money == 4321 and _state.potions == 2
+	_expect(_state.money == 4321 and _state.potions == 2 and _state.berries == 3
 		and int(_state.ball_counts.get("poke", 0)) == 7, "money and items survive save reload")
 	_expect(_state.defeated_trainers == ["lia_route1"] and _state.has_first_badge
 		and _state.battles_completed == 7 and _state.quest_stage == 3
@@ -265,8 +267,8 @@ func _test_objective_gates() -> void:
 	_expect(String(_scene._objective()).to_lower().contains("gym"),
 		"Lia beaten without a badge: objective is the gym challenge")
 	_state.has_first_badge = true
-	_expect(String(_scene._objective()).contains("Rematch Lia"),
-		"badge earned: objective becomes the Lia rematch")
+	_expect(String(_scene._objective()).contains("Willowmere"),
+		"Grove Badge earned: objective points to Willowmere")
 
 	# Lia herself is gated twice: unfinished quest, then unusable party.
 	_state.quest_stage = 2
@@ -294,3 +296,21 @@ func _test_objective_gates() -> void:
 	# Deliberately do not advance this dialogue: its callback would leave the scene.
 	_scene.set("dialogue_open", false)
 	_scene.get("dialogue_panel").hide()
+
+
+func _test_scenery_rendering() -> void:
+	var left := {"y": 36.0, "rect": Rect2(0, -60, 80, 100)}
+	var right := {"y": 36.0, "rect": Rect2(32, -60, 80, 100)}
+	var player := {"y": 36.0, "rect": Rect2(0, -12, 32, 48), "depth_priority": 2}
+	var drawables: Array[Dictionary] = [right, player, left]
+	drawables.sort_custom(Callable(_scene, "_drawable_is_behind"))
+	_expect(drawables == [left, right, player], "same-depth trees draw left to right and the player draws in front")
+
+	var tree_sprite: Texture2D = _scene.tex["tree"]
+	var walking_pose: Script = load("res://overworld/walking_pose.gd")
+	var player_sprite: Texture2D = walking_pose.texture(Vector2i.DOWN, 0.0, false, false)
+	var tree_rect := Rect2(0, 0, 80, 100)
+	_expect(_scene._sprites_overlap(player_sprite, walking_pose.rect(Vector2(40, 58), player_sprite), tree_sprite, tree_rect),
+		"opaque canopy pixels obscure the player at the tree's drawn scale")
+	_expect(not _scene._sprites_overlap(player_sprite, walking_pose.rect(Vector2(0, 16), player_sprite), tree_sprite, tree_rect),
+		"overlapping sprite bounds with transparent pixels leave the player clear")

@@ -43,7 +43,7 @@ func _run() -> void:
 			"Fern offers the first challenge"):
 		return
 	await _tap(KEY_E)
-	if not await _win_with_dynamax():
+	if not await _win_with_dynamax(true, KEY_E):
 		return
 	if not _check(state.has_first_badge and state.money == STARTING_MONEY + 900
 			and state.defeated_trainers.count("aurea_gym") == 1 and current_scene.player_tile == LAB_DOORSTEP,
@@ -68,7 +68,7 @@ func _run() -> void:
 			and current_scene.dialogue_label.text.contains("₽300"), "Fern recognizes the saved badge and offers a rematch"):
 		return
 	await _tap(KEY_E)
-	if not await _win_with_dynamax():
+	if not await _win_with_dynamax(false, KEY_ENTER):
 		return
 	if not _check(state.has_first_badge and state.money == STARTING_MONEY + 1200
 			and state.defeated_trainers.count("aurea_gym") == 1 and current_scene.player_tile == LAB_DOORSTEP,
@@ -78,18 +78,59 @@ func _run() -> void:
 	quit()
 
 
-func _win_with_dynamax() -> bool:
+func _win_with_dynamax(expect_first: bool, dismiss_key: Key) -> bool:
 	var toggled := false
 	var used_max_flare := false
+	var ceremony_checked := false
+	var ceremony_dismiss_sent := false
+	var ceremony_seen := false
 	for frame: int in 1500:
 		await create_timer(0.05).timeout
 		var battle := current_scene
 		if not battle:
 			continue
 		if battle.name == "Overworld":
-			return _check(used_max_flare, "The sidecar confirmed Dynamax and Max Flare before returning")
+			return _check(used_max_flare and ceremony_seen and ceremony_dismiss_sent,
+					"Dynamax/Max Flare confirmed and the badge ceremony was dismissed before returning")
 		if not _check(battle.name == "Battle" and not battle.interrupted, "Gym battle stays connected"):
 			return false
+		var ceremony = battle.get_node_or_null("BadgeCeremony")
+		if ceremony != null:
+			ceremony_seen = true
+			if not ceremony_checked:
+				ceremony_checked = true
+				var expected_reward := "₽900" if expect_first else "₽300"
+				var perks_ok: bool = ceremony.perks_label.text.contains("Trail south") if expect_first \
+						else ceremony.perks_label.text.contains("already in the case")
+				var next_ok: bool = ceremony.next_label.text.contains("Route 1") if expect_first \
+						else ceremony.next_label.text.contains("Next:")
+				if not _check(ceremony.visible and ceremony.gym_id == "aurea_gym"
+						and ceremony.badge_name == "Grove Badge" and ceremony.badge_kind == "grove"
+						and bool(ceremony.is_first_win) == expect_first
+						and ceremony.reward_label.text.contains(expected_reward)
+						and ceremony.continue_button != null
+						and ceremony.title_label.text.contains("Grove Badge" if expect_first else "Rematch")
+						and perks_ok and next_ok,
+						"Badge ceremony shows trainer, money, perks and next destination"):
+					return false
+				# A deliberate confirm during the reveal must not dismiss it.
+				if not ceremony.can_confirm:
+					if not _check(not ceremony.try_confirm()
+							and battle.get_node_or_null("BadgeCeremony") == ceremony,
+							"Early confirm is ignored during the badge reveal"):
+						return false
+			if ceremony.can_confirm and not ceremony_dismiss_sent:
+				ceremony_dismiss_sent = true
+				if not _check(not ceremony.continue_button.disabled
+						and ceremony.continue_button.text.contains("Continue"),
+						"Continue prompt arms only after the reveal"):
+					return false
+				await _tap(dismiss_key)
+				await create_timer(0.1).timeout
+				if not _check(battle.get_node_or_null("BadgeCeremony") == null or bool(ceremony.is_dismissed),
+						"Deliberate confirm dismisses the badge ceremony"):
+					return false
+			continue
 		var log_text: String = battle.battle_log.get_parsed_text()
 		used_max_flare = used_max_flare or (log_text.contains("Scorbunny Dynamaxed!") and log_text.contains("Max Flare"))
 		if battle.party_panel.visible:

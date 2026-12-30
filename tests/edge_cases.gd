@@ -31,6 +31,7 @@ func run() -> void:
 		state.add_caught({"species": "Lotad", "level": 3, "moves": ["Astonish"]}, 1.0)
 	state.pending_wild = {"species": "Ralts", "level": 4, "moves": ["Growl"], "shiny": true}
 	state.ball_counts.master = 1
+	state.party[1].hp_frac = 0.5
 	change_scene_to_file("res://battle/battle.tscn")
 	await scene_changed
 	for i in 400:
@@ -46,6 +47,22 @@ func run() -> void:
 		fail_test("Learned Ember did not carry over to the next battle")
 		return
 	current_scene.bag_button.pressed.emit()
+	if not current_scene.bag_buttons[3].text.contains("100%") or current_scene.bag_buttons[2].visible:
+		fail_test("Battle Bag should show guaranteed Master Ball odds and hide empty Ultra Balls")
+		return
+	current_scene.bag_buttons[4].pressed.emit()
+	current_scene.bag_buttons[1].pressed.emit()
+	for tick in 300:
+		await create_timer(0.05).timeout
+		if not current_scene.bag_button.disabled and state.potions == 0:
+			break
+	if state.potions != 0 or state.party[1].hp_frac != 1.0:
+		fail_test("One potion should fully heal the injured reserve and spend one turn")
+		return
+	current_scene.bag_button.pressed.emit()
+	if current_scene.bag_buttons[4].visible:
+		fail_test("Consumed potion still shown")
+		return
 	current_scene.bag_buttons[3].pressed.emit()
 	await scene_changed
 	if state.party.size() != 6 or state.storage.size() != 1 or not state.storage[0].shiny or state.ball_counts.master != 0:
