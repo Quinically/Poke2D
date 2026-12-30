@@ -19,12 +19,21 @@
 - [x] Check frame times separately from presentation delays.
 - [x] Match the lab, healing and celebrations to the field's pixel art.
 - [x] Harvest berries into inventory. Add buying and selling, more items and a stocked-items-only bag with icons.
-- [x] Make medicines usable and show live ball odds and capture factors.
+- [x] Make medicines usable and calculate live ball odds internally.
 - [x] Improve capture anticipation, shorten battle text and group XP, level and move updates.
 - [x] Review learnsets, levels, evolution and battle mechanics. Explain deliberate differences.
 - [x] Research progression systems beyond gyms and outline how to play them here.
 - [x] Run automated checks and a rendered playthrough in disposable saves.
 - [x] Add a battle-free survey, repeatable sightings and a two-way tram at Willowmere Waystation.
+
+## Windows release
+
+- [x] Respawn a defeated party at home or the most recent rest stop.
+- [x] Hide catch percentages and slow the throw, shakes and reveal.
+- [x] Thicken tall grass, slow the companion gait and reduce bounce.
+- [x] Fix the blue frame when leaving the lab and clear the marked roads.
+- [x] Add a persistent font switch and distinct building exteriors.
+- [x] Package a standalone Windows 11 x64 ZIP with a launcher and test it under Wine.
 
 ## Ideas to playtest next
 

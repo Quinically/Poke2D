@@ -732,13 +732,13 @@ func _describe_event(ev: Dictionary) -> String:
 # --------------------------------------------------------------------------
 
 func _open_tech_log() -> void:
-	DirAccess.make_dir_recursive_absolute("res://logs")
-	tech_file = FileAccess.open("res://logs/battle.log", FileAccess.READ_WRITE)
+	DirAccess.make_dir_recursive_absolute("user://logs")
+	tech_file = FileAccess.open("user://logs/battle.log", FileAccess.READ_WRITE)
 	if tech_file == null:
-		tech_file = FileAccess.open("res://logs/battle.log", FileAccess.WRITE)
+		tech_file = FileAccess.open("user://logs/battle.log", FileAccess.WRITE)
 		if tech_file != null:
 			tech_file.close()
-			tech_file = FileAccess.open("res://logs/battle.log", FileAccess.READ_WRITE)
+			tech_file = FileAccess.open("user://logs/battle.log", FileAccess.READ_WRITE)
 	if tech_file != null:
 		tech_file.seek_end()
 	_tech_log("=== Poke2D battle session start (autoplay=%s) ===" % str(autoplay))
@@ -1248,10 +1248,9 @@ func _end_battle(ev: Dictionary) -> void:
 	if not (wild_mode or trainer_mode):
 		await _present_battle_results(outcome, lines)
 		return
-	if not GameState.has_usable_party():
-		GameState.heal_party()
-		GameState.return_tile = Vector2i(8, 13)
-		lines.append("Back in Aurea Town, your team fully recovered.")
+	if GameState.respawn_if_party_fainted():
+		var place := "Willowmere Waystation" if GameState.last_healing_location == GameState.HEALING_WAYSTATION else "home in Aurea Town"
+		lines.append("Back at %s, your team fully recovered." % place)
 	var ceremony_info := {}
 	if trainer_mode and won:
 		var trainer_id := String(GameState.pending_trainer.get("id", "lia_route1"))
@@ -1399,50 +1398,49 @@ func _present_catch_begin(ev: Dictionary) -> void:
 	flight.tween_method(func(progress: float) -> void:
 		ball_sprite.position = hand.lerp(BALL_IMPACT, progress) - Vector2(0, 118.0 * sin(PI * progress))
 		ball_sprite.rotation = -TAU * progress
-	, 0.0, 1.0, 0.30)
+	, 0.0, 1.0, 0.46)
 	await flight.finished
 	ball_sprite.rotation = 0.0
-	_pulse_capture_fx(BALL_IMPACT, CAPTURE_MINT if critical else CAPTURE_AMBER, 54.0, 0.20)
+	_pulse_capture_fx(BALL_IMPACT, CAPTURE_MINT if critical else CAPTURE_AMBER, 54.0, 0.30)
 	enemy_sprite.pivot_offset = enemy_sprite.size * 0.5
 	var absorb := create_tween().set_parallel(true)
-	absorb.tween_property(enemy_sprite, "modulate", Color(1.65, 1.22, 0.88, 0.70), 0.15)
-	absorb.tween_property(enemy_sprite, "scale", Vector2(0.05, 0.05), 0.17).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	absorb.tween_property(enemy_sprite, "modulate", Color(1.65, 1.22, 0.88, 0.70), 0.22)
+	absorb.tween_property(enemy_sprite, "scale", Vector2(0.05, 0.05), 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	await absorb.finished
 	enemy_sprite.visible = false
 	enemy_placeholder.hide()
 	if critical:
-		_set_dialogue("A critical capture!")
 		GameAudio.play_effect("shake", 1.28, -3.0)
 	var drop := create_tween()
-	drop.tween_property(ball_sprite, "position", BALL_REST, 0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	drop.tween_property(ball_sprite, "position", BALL_REST, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	drop.tween_callback(_pulse_capture_fx.bind(BALL_REST, CAPTURE_AMBER, 46.0, 0.20, false))
 	drop.tween_property(ball_sprite, "position", BALL_REST - Vector2(0, 18), 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	drop.parallel().tween_property(ball_sprite, "scale", Vector2(0.92, 1.08), 0.09)
 	drop.tween_property(ball_sprite, "position", BALL_REST, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	drop.parallel().tween_property(ball_sprite, "scale", Vector2.ONE, 0.10)
-	drop.tween_interval(0.13)
 	await drop.finished
+	_set_dialogue("…")
+	await _wait(0.65)
 
 
 func _present_catch_shake(ev: Dictionary) -> void:
 	if not ball_sprite.visible:
 		return
 	var beat := int(ev.get("index", 1))
-	var breaking := bool(ev.get("breaks", false))
 	var critical := bool(ev.get("critical", false))
 	var direction := -1.0 if beat % 2 == 1 else 1.0
-	var amplitude := 21.0 if breaking else 9.0 + 3.0 * beat
+	var amplitude := 9.0 + 3.0 * beat
 	var color := CAPTURE_MINT if critical else CAPTURE_AMBER
 	GameAudio.play_effect("shake", 0.90 + 0.10 * beat)
-	_pulse_capture_fx(BALL_REST, color, 51.0 + 10.0 * beat, 0.30)
-	var shake := create_tween()
-	shake.tween_property(ball_sprite, "rotation_degrees", direction * amplitude, 0.07)
-	shake.parallel().tween_property(ball_sprite, "position", BALL_REST + Vector2(direction * 4.0, -5.0), 0.07)
-	shake.tween_property(ball_sprite, "rotation_degrees", -direction * amplitude * 0.65, 0.10)
-	shake.parallel().tween_property(ball_sprite, "position", BALL_REST - Vector2(direction * 4.0, 0), 0.10)
-	shake.tween_property(ball_sprite, "rotation_degrees", 0.0, 0.07)
-	shake.parallel().tween_property(ball_sprite, "position", BALL_REST, 0.07)
-	shake.tween_interval(0.10 + 0.03 * beat)
+	_pulse_capture_fx(BALL_REST, color, 51.0 + 10.0 * beat, 0.28)
+	var shake := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	shake.tween_property(ball_sprite, "rotation_degrees", direction * amplitude, 0.11)
+	shake.parallel().tween_property(ball_sprite, "position", BALL_REST + Vector2(direction * 4.0, -5.0), 0.11)
+	shake.tween_property(ball_sprite, "rotation_degrees", -direction * amplitude * 0.65, 0.14)
+	shake.parallel().tween_property(ball_sprite, "position", BALL_REST - Vector2(direction * 4.0, 0), 0.14)
+	shake.tween_property(ball_sprite, "rotation_degrees", 0.0, 0.11)
+	shake.parallel().tween_property(ball_sprite, "position", BALL_REST, 0.11)
+	shake.tween_interval(0.44 + 0.09 * beat)
 	await shake.finished
 
 
@@ -2125,7 +2123,10 @@ func _show_bag() -> void:
 	medicine_selected = ""
 	bag_title.text = "Bag    /    Wild encounter" if wild_mode else "Bag    /    Medicine"
 	bag_help.text = "Using medicine costs one turn. Choose a partner after selecting an item."
-	var odds: Dictionary = pending_request.get("catchOdds", {})
+	if wild_mode and not GameState.has_first_badge and int(side_level.p2) > int(side_level.p1):
+		bag_help.text = "Higher-level foe! Until the Grove Badge, switch to a partner at its level or higher for better odds. Medicine costs a turn."
+	elif wild_mode:
+		bag_help.text = "Low HP and status help. Sleep and freezing help most. Better balls raise the odds. Medicine costs a turn."
 	for i in bag_buttons.size():
 		var item: String = BALL_ORDER[i] if i < BALL_ORDER.size() else MEDICINES[i - BALL_ORDER.size()]
 		var count := GameState.item_count(item)
@@ -2138,15 +2139,7 @@ func _show_bag() -> void:
 		button.tooltip_text = Items.description(item)
 		button.disabled = false
 		button.text = "%s   ×%d" % [Items.title(item), count]
-		if ball and odds.has(item):
-			var probability := float(odds[item])
-			var rate := "100%" if probability >= 1.0 else ("<1%" if probability < 0.01 else "%d%%" % mini(99, roundi(probability * 100)))
-			button.text += "       Catch   %s" % rate
-			if not GameState.has_first_badge and int(side_level.p2) > int(side_level.p1):
-				bag_help.text = "Higher-level foe! Until the Grove Badge, switch to a partner at its level or higher for better odds. Medicine costs a turn."
-			else:
-				bag_help.text = "Low HP and status help. Sleep and freezing help most. Better balls raise the odds. Medicine costs a turn."
-		elif not ball:
+		if not ball:
 			button.text += "       " + ("Half HP if fainted" if item == "revive" else "+%d HP" % Items.MEDICINE_HP[item])
 	_center_bag()
 

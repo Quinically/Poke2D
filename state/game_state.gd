@@ -17,6 +17,10 @@ const ROSTER_PATH := "res://data/cache/roster.json"
 const SAVE_PATH := "user://save.json"
 const BACKUP_PATH := "user://save.json.bak"
 const TEMP_SAVE_PATH := "user://save.json.tmp"
+const HEALING_HOME := "home"
+const HEALING_WAYSTATION := "willowmere_waystation"
+const HOME_RESPAWN_TILE := Vector2i(3, 26)
+const WAYSTATION_RESPAWN_TILE := Vector2i(26, 51)
 const DEFAULT_BALL_COUNTS := {"poke": 5, "great": 0, "ultra": 0, "master": 0}
 const MAX_JSON_INTEGER := 9_007_199_254_740_991
 
@@ -81,6 +85,7 @@ var pending_wild: Dictionary = {}  # wild set awaiting a battle, or {}
 var pending_trainer: Dictionary = {}  # {name, team:[sets]} awaiting a trainer battle
 var defeated_trainers: Array = []  # Trainer IDs with rematches unlocked.
 var return_tile := Vector2i(8, 13)  # where the overworld resumes after battle
+var last_healing_location := HEALING_HOME
 var caught_species: Array = []  # distinct species caught (critical-capture dex count)
 var journal_species: Array = []  # persistent journal record: owned/caught species, incl. stored + evolved forms
 var journal_claimed: Array = []  # field-journal goal ids whose one-time prize was claimed
@@ -286,6 +291,7 @@ func save_game() -> bool:
 		"dynamax_unlocked": dynamax_unlocked,
 		"defeated_trainers": defeated_trainers,
 		"return_tile": [return_tile.x, return_tile.y],
+		"last_healing_location": last_healing_location,
 	}
 	var file := FileAccess.open(TEMP_SAVE_PATH, FileAccess.WRITE)
 	if file == null:
@@ -344,6 +350,9 @@ func load_game() -> bool:
 	if tile is Array and tile.size() == 2:
 		return_tile.x = _saved_int(tile[0], 8, -2_147_483_648, 2_147_483_647)
 		return_tile.y = _saved_int(tile[1], 13, -2_147_483_648, 2_147_483_647)
+	var healing_location := _saved_string(data.get("last_healing_location"), HEALING_HOME)
+	last_healing_location = HEALING_WAYSTATION if healing_location == HEALING_WAYSTATION else HEALING_HOME
+	respawn_if_party_fainted()
 	# Legacy saves have no journal record: seed it from what was caught/owned.
 	sync_journal_species()
 	return true
@@ -532,6 +541,21 @@ func use_medicine(item_id: String, index: int) -> bool:
 func heal_party() -> void:
 	for mon: Dictionary in party:
 		mon["hp_frac"] = 1.0
+
+
+func rest_at_healing_location(location: String = HEALING_HOME) -> void:
+	if party.is_empty():
+		return
+	last_healing_location = HEALING_WAYSTATION if location == HEALING_WAYSTATION else HEALING_HOME
+	heal_party()
+
+
+func respawn_if_party_fainted() -> bool:
+	if party.is_empty() or has_usable_party():
+		return false
+	return_tile = WAYSTATION_RESPAWN_TILE if last_healing_location == HEALING_WAYSTATION else HOME_RESPAWN_TILE
+	heal_party()
+	return true
 
 
 func _set_item_count(item_id: String, count: int) -> void:

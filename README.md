@@ -2,9 +2,19 @@
 
 A two-badge adventure through Aurea Town, Route 1, Willowmere and Tidewatch Heights. The Godot 4.8 client talks to a local Node sidecar for battles (Gen 8 rules via pokemon-showdown); the sidecar is authoritative and Godot never computes damage. Sprite, cry and progression data are cached in this checkout.
 
-## Play
+## Play on Windows 11
 
-From this directory, run `npm start`. The launcher starts the local battle server, opens Godot, and stops its own server when you exit. You can also run `node /home/xero/Poke2D/tools/play.mjs` from another directory on this machine.
+**[Download Poke2D for Windows x64](https://github.com/Quinically/Poke2D/releases/latest/download/Poke2D-Windows-x64.zip)**
+
+1. Right-click the downloaded ZIP and choose **Extract All**.
+2. Open the extracted **Poke2D** folder and double-click **Play.exe**. Keep the **Game** folder beside it.
+3. Face Professor Hawthorne by the sign and press **E**. Arrow keys and **Enter** work throughout the menus.
+
+Godot, Node and the local battle service are included. Play offline. Closing the game stops the service. The build is unsigned. Saves live in `%APPDATA%\Godot\app_userdata\Poke2D`. Extract future updates into a fresh folder to keep your progress.
+
+## Run from source
+
+From this directory, run `npm start`. The launcher starts the local battle server, opens Godot, and stops its own server when you exit.
 
 For a fresh checkout, install Godot 4.8, Node and npm, then run `npm ci` and `godot --headless --import` once. If you play from the editor, keep `npm run sidecar` running separately. The default battle address is `127.0.0.1:8765`.
 
@@ -66,7 +76,7 @@ Evolution runs when a battle settles, following the level thresholds in `state/g
 
 ## Catching and the Bag
 
-The wild battle Bag shows each stocked ball's current chance of success. The server uses the same calculation for the throw. Odds depend on the species, its level, remaining HP, status and your ball. Before the Grove Badge, a foe above your active partner's level gets a large catch penalty. Switching to a stronger partner can help.
+The wild battle Bag hides catch percentages. Watch for the ball to shake and wait for the final click. Odds depend on the species, its level, remaining HP, status and your ball. Before the Grove Badge, a foe above your active partner's level gets a large catch penalty. Switching to a stronger partner can help.
 
 - Weaken the target without knocking it out. Sleep and freezing multiply the catch value by 2.5, paralysis, burn or poison by 1.5. These factors apply to the catch value before the shake checks.
 - Great and Ultra Balls multiply that value by 1.5 and 2. A Master Ball guarantees capture. Critical catches can finish after one shake.
@@ -74,6 +84,12 @@ The wild battle Bag shows each stocked ball's current chance of success. The ser
 - Ripe Berries sell for ₽150 each. Bushes regrow after three completed battles. Fleeing does not count.
 
 This campaign uses Gen 8 level-up lists, with BDSP data for species outside Sword and Shield. It has its own XP pacing, trainer teams, shiny odds and encounter levels. Some evolved forms appear in the wild below their normal evolution levels. Wurmple follows the Silcoon branch. Stone and alternate evolutions are not implemented.
+
+## Display and recovery
+
+Open **Esc → Font** to switch between Pixel and Classic. The setting takes effect immediately and persists after closing the game. Pixel uses [Jersey 10](assets/fonts/OFL.txt). If you have your own copy of `Minecraft.ttf`, put it in the same folder as the save and restart to add a third option.
+
+If your whole party faints, everyone recovers outside your last rest stop. The starting checkpoint is your home in Aurea Town. Rest at the Willowmere Waystation to move the checkpoint there. Rest at home to switch back.
 
 ## Saving
 
@@ -95,3 +111,9 @@ The verification runner uses a temporary Linux data directory and its own local 
 See [docs/CONTRACT.md](docs/CONTRACT.md) for the sidecar HTTP API, battle events and data-cache contract.
 
 See [progression research and proposed activities](docs/PROGRESSION.md) and the [playtest checklist](TODO.md).
+
+## Build the portable ZIP
+
+Run `npm ci` and `python3 tools/windows/build.py` on Linux with Godot 4.8, Go, Python 3 and curl. The build uses the Arch Linux Godot and Go license paths. On another distribution, provide `tools/windows/Godot.txt` with the Godot license and use a Go installation with its LICENSE under GOROOT.
+
+The script downloads the official Godot 4.8 export templates and Node 22.24.0 for Windows x64, verifies their SHA-256 checksums, and caches the runtime files under `~/.cache/poke2d-win`. The first build downloads about 1.4 GB. The game is exported from a temporary copy containing only game resources. Distribute `dist/Poke2D-Windows-x64.zip` intact.

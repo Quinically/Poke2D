@@ -11,8 +11,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const HOST = '127.0.0.1';
-const PORT = Number(process.env.POKE_SIDECAR_PORT ?? 8765);
-const HEALTH_URL = `http://${HOST}:${PORT}/health`;
+const portable = process.platform === 'win32' && process.env.POKE_PORTABLE === '1';
+let PORT = portable ? 0 : Number(process.env.POKE_SIDECAR_PORT ?? 8765);
+const healthURL = () => `http://${HOST}:${PORT}/health`;
 const GODOT_BIN = process.env.GODOT_BIN || 'godot';
 
 // Run from the repo root regardless of the caller's cwd. This must happen
@@ -32,7 +33,7 @@ const exitCodeForSignal = (signal) => 128 + (signalConstants.signals?.[signal] ?
 
 async function isHealthy(timeoutMs = 700) {
   try {
-    const res = await fetch(HEALTH_URL, {signal: AbortSignal.timeout(timeoutMs)});
+    const res = await fetch(healthURL(), {signal: AbortSignal.timeout(timeoutMs)});
     if (!res.ok) return false;
     const body = await res.json().catch(() => null);
     return body?.ok === true && body.format === 'gen8customgame' && Number.isInteger(body.battles);
@@ -62,8 +63,8 @@ function listenOnce(srv) {
 }
 
 async function ensureSidecar() {
-  if (await isHealthy()) {
-    console.log(`[play] reusing healthy Poke2D sidecar on ${HEALTH_URL}`);
+  if (!portable && await isHealthy()) {
+    console.log(`[play] reusing healthy Poke2D sidecar on ${healthURL()}`);
     return;
   }
 
@@ -77,7 +78,7 @@ async function ensureSidecar() {
     // Port was taken between our probe and listen. Reuse it only if it is a
     // healthy Poke2D sidecar; never terminate an unrelated process.
     if (await waitForHealthy(3000)) {
-      console.log(`[play] reusing healthy Poke2D sidecar on ${HEALTH_URL}`);
+      console.log(`[play] reusing healthy Poke2D sidecar on ${healthURL()}`);
       return;
     }
     throw new Error(
@@ -86,12 +87,16 @@ async function ensureSidecar() {
     );
   }
 
+  if (portable) {
+    PORT = srv.address().port;
+    process.env.POKE_SIDECAR_PORT = String(PORT);
+  }
   server = srv;
   owned = true;
   server.on('error', (err) => console.error('[play] sidecar error:', err.message));
 
   if (!(await waitForHealthy(10000))) {
-    throw new Error(`sidecar did not become ready at ${HEALTH_URL} within 10s`);
+    throw new Error(`sidecar did not become ready at ${healthURL()} within 10s`);
   }
   console.log(`[play] sidecar listening on http://${HOST}:${PORT}`);
 }
@@ -121,7 +126,7 @@ function runGodot(extraArgs) {
       }
     };
     try {
-      child = spawn(GODOT_BIN, ['--path', repoRoot, ...extraArgs], {
+      child = spawn(GODOT_BIN, portable ? extraArgs : ['--path', repoRoot, ...extraArgs], {
         cwd: repoRoot,
         stdio: 'inherit',
       });
@@ -163,7 +168,7 @@ async function main() {
     process.exit(exitCodeForSignal(receivedSignal));
   }
 
-  console.log(`[play] launching: ${GODOT_BIN} --path ${repoRoot} ${process.argv.slice(2).join(' ')}`.trim());
+  console.log(`[play] launching: ${GODOT_BIN} ${process.argv.slice(2).join(' ')}`.trim());
   const result = await runGodot(process.argv.slice(2));
 
   let code;

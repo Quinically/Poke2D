@@ -3,6 +3,7 @@ extends SceneTree
 
 const OVERWORLD := "res://overworld/overworld.tscn"
 const CARDINALS := [Vector2i.UP, Vector2i.LEFT, Vector2i.DOWN, Vector2i.RIGHT]
+const ROAD_TERRAIN := ["p", "b", "t", "a"]
 const NORTH_APPROACH := Vector2i(8, 39)
 const SCOUT_APPROACH := Vector2i(19, 49)
 const CROSSING_APPROACH := Vector2i(33, 61)
@@ -63,7 +64,7 @@ func _test_willowmere() -> bool:
 
 	_state.has_first_badge = true
 	_check(_field._objective().contains("Iona"), "The Grove Badge points the player to Willowmere")
-	if not _check(_walk_to(SCOUT_APPROACH), "Players can walk into Willowmere to reach Iona"):
+	if not _check(_walk_to(SCOUT_APPROACH, true), "Willowmere's road leads from Aurea to Iona"):
 		return false
 	_check(_field.camera.limit_bottom == _frontier.ROWS * _field.TILE, "The camera reaches the expanded world")
 	_check(_field.minimap_rect.texture.get_height() == _frontier.ROWS - _frontier.START_ROW, "The minimap shows the frontier map")
@@ -75,6 +76,8 @@ func _test_willowmere() -> bool:
 	var great_before := int(_state.ball_counts["great"])
 	var potions_before := int(_state.potions)
 	_check(_walk_to(Vector2i(16, 57)), "The lookout cache is accessible off the main trail")
+	_check(_walk_to(_frontier.Survey.LOOKOUT_LANDING, true) and _walk_to(Vector2i(16, 57), true),
+		"The marked lookout spur goes around the cache to the tram")
 	_interact(_frontier.CACHE)
 	_check(int(_state.ball_counts["great"]) == great_before + 2 and _state.potions == potions_before + 1, "The lookout cache adds Great Balls and a Potion")
 	_close_dialogue()
@@ -82,7 +85,7 @@ func _test_willowmere() -> bool:
 	_check(int(_state.ball_counts["great"]) == great_before + 2 and _state.potions == potions_before + 1, "The cache can only be claimed once")
 	_close_dialogue()
 
-	_check(_walk_to(Vector2i(26, 51)), "The waystation front door is reachable")
+	_check(_walk_to(Vector2i(26, 51), true), "The marked road reaches the waystation front door")
 	_state.party[0]["hp_frac"] = 0.25
 	_interact(_frontier.WAYSTATION_DOOR)
 	_check(_field.rest_open, "The waystation starts the shared rest sequence")
@@ -94,7 +97,7 @@ func _test_willowmere() -> bool:
 	_check(_state.load_game() and _state.harvests.has(_frontier.CACHE_KEY)
 		and _state.return_tile == Vector2i(26, 51), "Rest autosaves the waypoint and the claimed cache")
 
-	_check(_walk_to(CROSSING_APPROACH), "The boardwalk is reachable from the waystation")
+	_check(_walk_to(CROSSING_APPROACH, true), "The marked road leads from the waystation to the boardwalk")
 	_interact(Vector2i(33, _frontier.CROSSING_ROW))
 	_check(_field.dialogue_label.text.contains("Iona"), "The closed boardwalk points back to Iona")
 	_close_dialogue()
@@ -103,7 +106,12 @@ func _test_willowmere() -> bool:
 
 
 func _test_heights() -> bool:
-	if not _check(_walk_to(RANGER_APPROACH), "Iona's victory opens a walkable route into Tidewatch Heights"):
+	_check(_walk_to(_frontier.HEIGHTS_SIGN + Vector2i.DOWN, true),
+		"The Heights sign is readable from the marked trail")
+	_interact(_frontier.HEIGHTS_SIGN)
+	_check(_field.dialogue_label.text.contains("Tidewatch Heights"), "The roadside sign identifies the Heights")
+	_close_dialogue()
+	if not _check(_walk_to(RANGER_APPROACH, true), "Iona's victory opens the marked road into Tidewatch Heights"):
 		return false
 	_roll_region(Vector2i(27, 69), _frontier.HEIGHTS_WILD, ["Mareanie", "Corvisquire", "Mightyena"])
 	_check(_field._objective().contains("Orrin and Ada"), "The objective tracks both ridge marks")
@@ -113,15 +121,15 @@ func _test_heights() -> bool:
 	_state.defeated_trainers.append(_frontier.RIDGE_RANGER)
 	_check(_field._objective().contains("Ada"), "The remaining ridge mark is named after the first win")
 	_check(_path(RANGER_APPROACH, BOSS_APPROACH).is_empty(), "One mark cannot open the summit")
-	if not _check(_walk_to(KEEPER_APPROACH), "The ranger's trail connects to Ada's lakeside path"):
+	if not _check(_walk_to(KEEPER_APPROACH, true), "The ranger's trail connects to Ada's lakeside path"):
 		return false
 	if not _offer(_frontier.KEEPER_TILE, _frontier.LAKE_KEEPER):
 		return false
 	_state.defeated_trainers.append(_frontier.LAKE_KEEPER)
 
-	_check(_walk_to(SUMMIT_APPROACH), "The summit stairs connect to the main trail")
+	_check(_walk_to(SUMMIT_APPROACH, true), "The summit stairs connect to the marked trail")
 	_check(_field._objective().contains("Leader Maris"), "After both marks, the objective names Maris")
-	_check(_walk_to(BOSS_APPROACH), "Both marks open the summit staircase")
+	_check(_walk_to(BOSS_APPROACH, true), "Both marks open the summit staircase to the terrace")
 	if not _offer(_frontier.LEADER_TILE, _frontier.SUMMIT_LEADER):
 		return false
 	var payload: Dictionary = _trainer_data(_frontier.LEADER_TILE)
@@ -223,8 +231,8 @@ func _close_dialogue() -> void:
 		_field._advance_dialogue()
 
 
-func _walk_to(destination: Vector2i) -> bool:
-	var steps := _path(_field.player_tile, destination)
+func _walk_to(destination: Vector2i, road_only := false) -> bool:
+	var steps := _path(_field.player_tile, destination, road_only)
 	if _field.player_tile != destination and steps.is_empty():
 		return false
 	for tile: Vector2i in steps:
@@ -235,7 +243,7 @@ func _walk_to(destination: Vector2i) -> bool:
 	return true
 
 
-func _path(start: Vector2i, destination: Vector2i) -> Array[Vector2i]:
+func _path(start: Vector2i, destination: Vector2i, road_only := false) -> Array[Vector2i]:
 	var open: Array[Vector2i] = [start]
 	var came_from: Dictionary = {start: start}
 	var cursor := 0
@@ -244,7 +252,8 @@ func _path(start: Vector2i, destination: Vector2i) -> Array[Vector2i]:
 		cursor += 1
 		for direction: Vector2i in CARDINALS:
 			var next := here + direction
-			if not came_from.has(next) and _field._is_walkable(next):
+			if (not came_from.has(next) and _field._is_walkable(next)
+					and (not road_only or _field._char_at(next) in ROAD_TERRAIN)):
 				came_from[next] = here
 				open.append(next)
 	var steps: Array[Vector2i] = []

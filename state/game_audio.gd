@@ -24,6 +24,7 @@ var music_enabled := true
 var muted := false
 
 var _headless := false
+var _closing := false
 var _master_bus := MASTER_BUS_FALLBACK
 var _music_players: Array[AudioStreamPlayer] = []
 var _active_music := 0
@@ -49,6 +50,9 @@ func _ready() -> void:
 	AudioServer.set_bus_mute(_master_bus, muted)
 	if _headless:
 		return
+	# Give the mixer time to release Ogg playbacks on window close.
+	get_tree().auto_accept_quit = false
+	get_tree().root.close_requested.connect(_on_close_requested)
 	for i in 2:
 		var player := AudioStreamPlayer.new()
 		player.volume_db = SILENCE_DB
@@ -157,7 +161,7 @@ func _on_scene_changed() -> void:
 ## music is off or the track file is missing. The same track is never
 ## restarted.
 func _update_music() -> void:
-	if _headless or _music_players.is_empty():
+	if _closing or _headless or _music_players.is_empty():
 		return
 	var desired := _track_for_current_scene()
 	if desired.is_empty() or not music_enabled:
@@ -241,6 +245,15 @@ func _kill_fade_tween() -> void:
 	if _fade_tween != null and _fade_tween.is_valid():
 		_fade_tween.kill()
 	_fade_tween = null
+
+
+func _on_close_requested() -> void:
+	if _closing:
+		return
+	_closing = true
+	get_tree().paused = true
+	await stop_for_exit()
+	get_tree().quit()
 
 
 func stop_for_exit() -> void:

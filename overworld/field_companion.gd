@@ -3,6 +3,8 @@ extends RefCounted
 
 const PartyPanel := preload("res://overworld/party_panel.gd")
 const TRAIL_LENGTH := 36.0
+const EXTRA_LEASH := 24.0
+const STRIDE_LENGTH := 104.0
 const TELEPORT_DISTANCE := 48.0
 const MIN_SEPARATION := 22.0
 
@@ -15,6 +17,7 @@ var species := ""
 var shiny := false
 
 var _trail: Array[Vector2] = []
+var _extra_gap := 0.0
 var _textures: Dictionary[String, Texture2D] = {}
 
 
@@ -31,31 +34,38 @@ func update(party: Array, player: Vector2, player_walking: bool) -> void:
 	if species.is_empty():
 		reset(player)
 		return
-	if _trail[-1].distance_squared_to(player) > 0.01:
+	var player_step := _trail[-1].distance_to(player)
+	if player_step > 0.1:
 		_trail.append(player)
+		if visible:
+			# Ease into the follow with a longer leash that stays bounded on long walks.
+			_extra_gap = lerpf(_extra_gap, EXTRA_LEASH, 1.0 - exp(-player_step / 34.0))
 
-	walking = visible and player_walking
-	var remaining := TRAIL_LENGTH
+	var remaining := TRAIL_LENGTH + _extra_gap
 	for i: int in range(_trail.size() - 1, 0, -1):
 		var segment := _trail[i - 1] - _trail[i]
 		var length := segment.length()
 		if length >= remaining:
 			var target := _trail[i] + segment * (remaining / length)
 			var travel := target - position
-			if not visible or travel.length_squared() > 0.01:
+			if not visible or travel.length_squared() > 0.0001:
 				facing = _cardinal(-segment)
-				stride = fposmod(stride + travel.length() / 22.0, 1.0)
+			if visible:
+				stride = fposmod(stride + travel.length() / STRIDE_LENGTH, 1.0)
 			position = target
 			visible = player.distance_squared_to(position) >= MIN_SEPARATION * MIN_SEPARATION
+			walking = visible and player_walking
 			if i > 1:
 				_trail = _trail.slice(i - 1)
 			return
 		remaining -= length
 	visible = false
+	walking = false
 
 
 func reset(player: Vector2) -> void:
 	_trail.assign([player])
+	_extra_gap = 0.0
 	position = player
 	visible = false
 	walking = false

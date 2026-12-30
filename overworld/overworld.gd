@@ -1,6 +1,7 @@
 extends Node2D
 ## Free movement, field interactions and encounters in Aurea Town and Route 1.
 
+const Architecture := preload("res://overworld/architecture.gd")
 const TILE := 32
 const COLS := 48
 const Frontier := preload("res://overworld/frontier.gd")
@@ -101,9 +102,8 @@ func _ready() -> void:
 	add_child(_field_ground)
 	_field_ground.build(tiles, COLS, tex, _field_grass, _tile_hash, _tallgrass_mask)
 	player_tile = GameState.return_tile if _is_walkable(GameState.return_tile) else SPAWN
-	if not GameState.party.is_empty() and not GameState.has_usable_party():
-		GameState.heal_party()
-		player_tile = SPAWN
+	if GameState.respawn_if_party_fainted():
+		player_tile = GameState.return_tile
 	player_pos = _tile_to_feet(player_tile)
 	_last_player_pos = player_pos
 	_companion.reset(player_pos)
@@ -135,13 +135,13 @@ func _ready() -> void:
 
 
 func _open_log() -> void:
-	DirAccess.make_dir_recursive_absolute("res://logs")
-	log_file = FileAccess.open("res://logs/overworld.log", FileAccess.READ_WRITE)
+	DirAccess.make_dir_recursive_absolute("user://logs")
+	log_file = FileAccess.open("user://logs/overworld.log", FileAccess.READ_WRITE)
 	if log_file == null:
-		log_file = FileAccess.open("res://logs/overworld.log", FileAccess.WRITE)
+		log_file = FileAccess.open("user://logs/overworld.log", FileAccess.WRITE)
 		if log_file != null:
 			log_file.close()
-			log_file = FileAccess.open("res://logs/overworld.log", FileAccess.READ_WRITE)
+			log_file = FileAccess.open("user://logs/overworld.log", FileAccess.READ_WRITE)
 	if log_file != null:
 		log_file.seek_end()
 
@@ -220,7 +220,7 @@ func _build_map() -> void:
 	# the border row otherwise and merge into a ribbon)
 	for t in [Vector2i(3, 3), Vector2i(15, 3), Vector2i(21, 4), Vector2i(26, 4), Vector2i(33, 3),
 			Vector2i(45, 3), Vector2i(4, 10), Vector2i(13, 14), Vector2i(25, 13), Vector2i(34, 14),
-			Vector2i(44, 16), Vector2i(5, 24), Vector2i(14, 26), Vector2i(22, 24), Vector2i(30, 27),
+			Vector2i(44, 16), Vector2i(5, 24), Vector2i(14, 26), Vector2i(22, 24), Vector2i(28, 25),
 			Vector2i(40, 26), Vector2i(45, 28), Vector2i(18, 29), Vector2i(4, 17)]:
 		_set_tile(t.x, t.y, "T")
 	for b in [Vector2i(12, 5), Vector2i(25, 8), Vector2i(36, 13), Vector2i(17, 18),
@@ -232,7 +232,8 @@ func _build_map() -> void:
 	for x in range(28, 36):                # fence row with a gap at x=31
 		if x != 31:
 			_set_tile(x, 16, "F")
-	_set_rect(8, 26, 25, 1, "p")            # south path: gate -> shop -> home
+	_set_rect(HOME_DOOR.x, 27, SHOP_DOOR.x - HOME_DOOR.x + 1, 1, "p")
+	_set_tile(HOME_DOOR.x, HOME_DOOR.y + 1, "p")
 	for x in range(3, 14):                # Route 1 gate fence (gap at x=8)
 		if x != 8:
 			_set_tile(x, 29, "F")
@@ -240,12 +241,15 @@ func _build_map() -> void:
 	_set_rect(3, 33, 5, 5, "g")
 	_set_rect(10, 34, 10, 5, "g")
 	for t in [Vector2i(4, 31), Vector2i(13, 33), Vector2i(20, 36), Vector2i(23, 34),
-			Vector2i(9, 36), Vector2i(17, 30), Vector2i(24, 37), Vector2i(12, 31)]:
+			Vector2i(11, 33), Vector2i(17, 30), Vector2i(24, 37), Vector2i(12, 31)]:
 		_set_tile(t.x, t.y, "T")
 	for r in [Vector2i(11, 37), Vector2i(19, 32)]:
 		_set_tile(r.x, r.y, "r")
 	for b in [Vector2i(6, 32), Vector2i(21, 37)]:
 		_set_tile(b.x, b.y, "B")
+	# Low railings frame the bridge entrance without hiding it under canopies.
+	_set_tile(7, Frontier.START_ROW - 1, "F")
+	_set_tile(9, Frontier.START_ROW - 1, "F")
 	Frontier.build(tiles, COLS)
 
 	interactables = {
@@ -271,7 +275,7 @@ func _is_walkable(t: Vector2i) -> bool:
 	if (on_building and t != LAB_DOOR and t != SHOP_DOOR and t != HOME_DOOR) \
 			or t == SIGN_TILE or t == NPC_TILE or t == EXIT_SIGN or t == TRAINER_TILE:
 		return false
-	return not Frontier.blocks(t) and _char_at(t) in [".", ",", "p", "g", "s", "d", "b", "c", "a"]
+	return not Frontier.blocks(t) and _char_at(t) in [".", ",", "p", "g", "s", "d", "b", "c", "t", "a"]
 
 
 func _tile_to_feet(t: Vector2i) -> Vector2:
@@ -385,7 +389,7 @@ func _update_minimap() -> void:
 		".": Color(0.46, 0.78, 0.49), ",": Color(0.59, 0.82, 0.55), "p": Color(0.87, 0.78, 0.59),
 		"g": Color(0.18, 0.39, 0.19), "w": Color(0.23, 0.46, 0.77), "T": Color(0.13, 0.31, 0.14),
 		"B": Color(0.23, 0.49, 0.23), "r": Color(0.59, 0.59, 0.62), "F": Color(0.55, 0.38, 0.24),
-		"d": Color(0.36, 0.62, 0.40), "s": Color(0.87, 0.78, 0.59),
+		"d": Color(0.36, 0.62, 0.40), "s": Color(0.70, 0.67, 0.51),
 	}
 	for y in range(view_top, view_end):
 		for x in range(COLS):
@@ -451,17 +455,25 @@ func _build_pause_ui(layer: CanvasLayer) -> void:
 		if pause_open:
 			pause_body.text = _pause_text()
 	)
-	for spec in [["Resume", "_close_pause"], ["Party & PC", "_show_party_summary"], ["Bag", "_show_bag_summary"], ["Field Journal", "_show_journal"], ["Save", "_do_save"]]:
+	for spec in [["Resume", "_close_pause"], ["Party & PC", "_show_party_summary"], ["Bag", "_show_bag_summary"], ["Field Journal", "_show_journal"], ["Save", "_do_save"], ["Font · " + GameFont.selected, "_cycle_font"]]:
 		var b := _menu_button(String(spec[0]), Color("d2eee3") if spec[0] == "Save" else Color.WHITE)
 		b.custom_minimum_size = Vector2(0, 44)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 20)
-		b.pressed.connect(Callable(self, String(spec[1])))
+		if spec[1] == "_cycle_font":
+			b.pressed.connect(_cycle_font.bind(b))
+		else:
+			b.pressed.connect(Callable(self, String(spec[1])))
 		vbox.add_child(b)
 		if spec[1] == "_show_party_summary":
 			pause_party_button = b
 		elif spec[1] == "_show_bag_summary":
 			pause_bag_button = b
+
+
+func _cycle_font(button: Button) -> void:
+	GameFont.cycle()
+	button.text = "Font · " + GameFont.selected
 
 
 func _escape_pressed() -> bool:
@@ -798,7 +810,7 @@ func _interact() -> void:
 		_show_dialogue(interactables[target]["lines"])
 
 
-func _rest_at_home() -> void:
+func _rest_at_home(location: String = GameState.HEALING_HOME) -> void:
 	if rest_open:
 		return
 	if GameState.party.is_empty():
@@ -809,7 +821,7 @@ func _rest_at_home() -> void:
 	add_child(sequence)
 	await sequence.play()
 	sequence.queue_free()
-	GameState.heal_party()
+	GameState.rest_at_healing_location(location)
 	_autosave("rest")
 	rest_open = false
 	_latch_menu_input()
@@ -1277,21 +1289,21 @@ func _draw() -> void:
 	# House (5x4 tiles, door tile (8,7) is inside its blocked rect).
 	drawables.append({
 		"y": float((HOUSE_RECT.position.y + HOUSE_RECT.size.y) * TILE),
-		"tex": tex["house_big"],
+		"tex": tex["house_big"], "building": "lab",
 		"rect": Rect2(193, 94, 224, 168),
 		"shadow": {"rx": 70.0, "ry": 12.0},
 		"depth_priority": -1,
 	})
 	drawables.append({
 		"y": float((SHOP_RECT.position.y + SHOP_RECT.size.y) * TILE),
-		"tex": tex["shop_big"],
+		"tex": tex["shop_big"], "building": "mart",
 		"rect": Rect2(961, 702, 224, 168),
 		"shadow": {"rx": 70.0, "ry": 12.0},
 		"depth_priority": -1,
 	})
 	drawables.append({
 		"y": float((HOME_RECT.position.y + HOME_RECT.size.y) * TILE),
-		"tex": tex["house"],
+		"tex": tex["house"], "building": "home",
 		"rect": Rect2(HOME_RECT.position.x * TILE - 8, HOME_RECT.position.y * TILE - 10, 176, 144),
 		"shadow": {"rx": 70.0, "ry": 12.0},
 		"depth_priority": -1,
@@ -1348,7 +1360,7 @@ func _draw() -> void:
 		var size := companion_pose.get_size()
 		size *= minf(0.69, 30.0 / maxf(size.x, size.y))
 		size = size.round()
-		var lift := roundf(absf(sin(_companion.stride * TAU)) * 2.0) if _companion.walking else 0.0
+		var lift := roundf(absf(sin(_companion.stride * TAU))) if _companion.walking else 0.0
 		var rect := Rect2(feet - Vector2(floorf(size.x * 0.5), size.y + lift), size)
 		drawables.append({"y": feet.y, "tex": companion_pose, "rect": rect,
 			"flip_h": _companion.facing.x > 0, "occluder": false, "depth_priority": 1})
@@ -1388,6 +1400,8 @@ func _draw() -> void:
 			_field_grass.draw_rustle(self, rect, sway)
 		else:
 			draw_texture_rect(sprite, rect, false, modulate_color)
+		if d.has("building") and area.intersects(rect):
+			Architecture.draw(self, d["building"], rect.position)
 		var berry_tile: Vector2i = d.get("berry_tile", Vector2i(-1, -1))
 		if berry_tile.x >= 0:
 			_draw_ripe_berries(rect, berry_tile)
@@ -1584,6 +1598,8 @@ func _story_test() -> void:
 		ok = false
 		_olog("story-test FAIL quest end: stage=%d money=%d poke=%d" % [GameState.quest_stage, GameState.money, int(GameState.ball_counts["poke"])])
 	_olog("STORYTEST %s (party=%s money=%d balls=%s)" % ["PASS" if ok else "FAIL", str(GameState.party.map(func(m): return m["species"])), GameState.money, str(GameState.ball_counts)])
+	if DisplayServer.get_name() != "headless":
+		await GameAudio.stop_for_exit()
 	get_tree().quit()
 
 

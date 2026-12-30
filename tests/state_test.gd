@@ -16,6 +16,7 @@ func _initialize() -> void:
 	_test_capture_overflow()
 	_test_party_management()
 	_test_potions_and_healing()
+	_test_healing_checkpoint()
 	_test_progression()
 	_test_starter_moves()
 	_test_load_legacy_save()
@@ -90,6 +91,35 @@ func _test_potions_and_healing() -> void:
 	state.free()
 
 
+func _test_healing_checkpoint() -> void:
+	var state := State.new()
+	var summit_tile := Vector2i(24, 85)
+	state.return_tile = summit_tile
+	_expect(not state.respawn_if_party_fainted() and state.return_tile == summit_tile, "A new game keeps its spawn when the party is empty")
+	state.add_starter("Scorbunny")
+	state.add_starter("Sobble")
+	state.party[0].hp_frac = 0.0
+	_expect(not state.respawn_if_party_fainted() and state.return_tile == summit_tile, "A usable reserve prevents respawn")
+	state.party[1].hp_frac = 0.0
+	_expect(state.respawn_if_party_fainted() and state.return_tile == Vector2i(3, 26), "A full faint defaults to the tile outside home")
+	_expect(state.party.all(func(mon: Dictionary) -> bool: return mon.hp_frac == 1.0), "Respawn heals every member")
+	state.return_tile = summit_tile
+	state.party[0].hp_frac = 0.4
+	state.rest_at_healing_location(State.HEALING_WAYSTATION)
+	_expect(state.party[0].hp_frac == 1.0 and state.return_tile == summit_tile, "Rest heals and records a checkpoint without moving the player")
+	_expect(state.save_game(), "A rest can be saved")
+	state.rest_at_healing_location()
+	_expect(state.last_healing_location == State.HEALING_HOME, "Resting at home resets the checkpoint")
+	_expect(state.load_game() and state.return_tile == summit_tile
+		and state.last_healing_location == State.HEALING_WAYSTATION, "A healthy save restores its exact position and the separate checkpoint")
+	for mon: Dictionary in state.party:
+		mon.hp_frac = 0.0
+	_expect(state.save_game() and state.load_game(), "A save with an all-fainted party remains loadable")
+	_expect(state.return_tile == Vector2i(26, 51)
+		and state.party.all(func(mon: Dictionary) -> bool: return mon.hp_frac == 1.0), "Loading an all-fainted party at the summit heals it outside the waystation")
+	state.free()
+
+
 func _test_progression() -> void:
 	var state := State.new()
 	state.add_caught({"species": "Rookidee", "level": 38, "moves": ["Peck"], "ability": "Big Pecks", "shiny": true}, 1.0)
@@ -149,6 +179,7 @@ func _test_load_legacy_save() -> void:
 		_expect(false, "Legacy overflow migrates to storage and non-Pokémon entries are skipped")
 	_expect(state.money == 600, "Legacy currencies are preserved")
 	_expect(state.battles_completed == 0 and state.harvests.is_empty() and not state.dynamax_unlocked, "Old saves receive progress defaults")
+	_expect(state.last_healing_location == State.HEALING_HOME, "Old saves default to the home checkpoint")
 	state.free()
 
 
@@ -159,6 +190,7 @@ func _test_save_field_validation() -> void:
 		"storage": [{"species": "Sobble", "moves": ["Water Gun"], "shiny": true}],
 		"caught_species": [null, "Sobble"],
 		"return_tile": [false],
+		"last_healing_location": "unknown",
 		"ball_counts": {"poke": 9, "great": []},
 		"has_first_badge": [true],
 		"battles_completed": -3,
@@ -172,6 +204,7 @@ func _test_save_field_validation() -> void:
 	_expect(state.party[0].moves == ["Ember"] and state.party[0].evs == {"hp": 4, "atk": 0}, "Invalid move and EV values are sanitized")
 	_expect(state.party[0].nature == "Jolly" and state.party[0].hp_frac == 1.0 and not state.party[0].shiny, "Invalid party fields use safe defaults")
 	_expect(state.money == 0 and not state.has_first_badge and state.return_tile == Vector2i(8, 13), "Invalid player fields use safe defaults")
+	_expect(state.last_healing_location == State.HEALING_HOME, "An unknown checkpoint defaults to home")
 	_expect(state.battles_completed == 0 and not state.dynamax_unlocked, "Invalid progress fields use safe defaults")
 	_expect(state.harvests == {"route_berry": 0, "shed_berry": 3}, "Only valid harvest keys and counts are retained")
 	_expect(state.ball_counts.poke == 9 and state.ball_counts.great == 0 and state.caught_species == ["Sobble"], "Valid values in mixed-type collections are retained")

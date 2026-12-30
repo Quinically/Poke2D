@@ -69,6 +69,18 @@ func _test_field_menus() -> void:
 	_expect(not field.pause_panel.visible and _focused("Close"), "Enter opens the journal with a focused Close button")
 	await _tap(KEY_ESCAPE)
 	_expect(field.pause_panel.visible and _focused("Field Journal"), "Escape returns from the journal to its pause button")
+	await _tap(KEY_DOWN)
+	await _tap(KEY_DOWN)
+	_expect(_focused("Font · Pixel"), "Arrow keys reach the font setting")
+	var pixel: Font = field.pause_body.get_theme_font("font")
+	await _tap(KEY_ENTER)
+	var config := ConfigFile.new()
+	_expect(_focused("Font · Classic") and field.pause_body.get_theme_font("font") != pixel
+		and config.load("user://display.cfg") == OK and config.get_value("display", "font") == "Classic",
+		"Switching fonts updates the current menu and saves the setting")
+	await _tap(KEY_ENTER)
+	_expect(_focused("Font · Pixel") and field.pause_panel.get_rect().end.y <= 720,
+		"Font selection wraps and fits the viewport")
 	await _tap(KEY_ESCAPE)
 	_expect(not field.pause_open, "Escape closes pause once")
 
@@ -174,8 +186,8 @@ func _test_battle_menus() -> void:
 	_expect(_focused("BAG"), "Right focuses BAG")
 	await _tap(KEY_ENTER)
 	_expect(_focused("Great Ball"), "Bag focuses the first stocked item")
-	_expect(battle.bag_buttons[1].text.contains("<1%") and battle.bag_help.text.contains("Grove Badge"),
-		"A higher-level foe explains the badge penalty without rounding a possible catch down to zero")
+	_expect(battle.bag_buttons[1].text == "Great Ball   ×1" and battle.bag_help.text.contains("Grove Badge"),
+		"The ball row shows its stock and the bag still explains the badge penalty")
 	await _tap(KEY_DOWN)
 	_expect(_focused("Potion"), "Down skips empty ball rows and reaches the Potion bought at the Mart")
 	_expect(not battle.bag_buttons[0].visible and not battle.bag_buttons[2].visible, "Empty ball slots are hidden")

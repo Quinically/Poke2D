@@ -234,8 +234,13 @@ func _free_step(wish: Vector2, delta: float) -> void:
 
 func _exit_after_delay() -> void:
 	await get_tree().create_timer(0.25).timeout
+	# Timers fire after scene changes have been flushed for the current frame.
+	await get_tree().process_frame
 	GameState.return_tile = LAB_DOORSTEP
-	get_tree().change_scene_to_file("res://overworld/overworld.tscn")
+	var result := get_tree().change_scene_to_file("res://overworld/overworld.tscn")
+	if result != OK:
+		exiting = false
+		push_error("Could not return to Aurea: %s" % error_string(result))
 
 
 func _tile_of_pos(pos: Vector2) -> Vector2i:

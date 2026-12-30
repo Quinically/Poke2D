@@ -18,12 +18,17 @@ config/features=PackedStringArray("4.8", "GL Compatibility")
 
 GameState="*res://state/game_state.gd"
 GameAudio="*res://state/game_audio.gd"
+GameFont="*res://state/game_font.gd"
 
 [display]
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
+
+[gui]
+
+theme/custom="res://state/ui_theme.tres"
 
 [rendering]
 

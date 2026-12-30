@@ -5,6 +5,7 @@ extends SceneTree
 ##   XDG_DATA_HOME=$(mktemp -d) godot --headless --script res://tests/field_test.gd
 
 const OVERWORLD_SCENE := "res://overworld/overworld.tscn"
+const LAB_SCENE := "res://overworld/interior.tscn"
 const SAVE_PATHS := ["user://save.json", "user://save.json.bak", "user://save.json.tmp"]
 
 var _state
@@ -36,6 +37,8 @@ func _run() -> void:
 	_test_save_reload()
 	_test_objective_gates()
 	_test_scenery_rendering()
+	_test_aurea_roads()
+	await _test_lab_exit()
 	_finish()
 
 
@@ -314,3 +317,78 @@ func _test_scenery_rendering() -> void:
 		"opaque canopy pixels obscure the player at the tree's drawn scale")
 	_expect(not _scene._sprites_overlap(player_sprite, walking_pose.rect(Vector2(0, 16), player_sprite), tree_sprite, tree_rect),
 		"overlapping sprite bounds with transparent pixels leave the player clear")
+
+
+func _test_aurea_roads() -> void:
+	_reset_state()
+	var lab_approach := Vector2i(8, 8)
+	_scene.player_tile = lab_approach
+	_scene.player_pos = _scene._tile_to_feet(lab_approach)
+	for y: int in range(9, _scene.Frontier.START_ROW):
+		if not _take_road_step(Vector2i(8, y)):
+			return
+	_expect(not _scene._is_walkable(Vector2i(7, 29)) and not _scene._is_walkable(Vector2i(10, 29)),
+		"Route 1's fence still frames the road")
+	for y: int in range(_scene.Frontier.START_ROW - 2, 26, -1):
+		if not _take_road_step(Vector2i(8, y)):
+			return
+	for x: int in range(7, _scene.HOME_DOOR.x - 1, -1):
+		if not _take_road_step(Vector2i(x, 27)):
+			return
+	if not _take_road_step(_scene.HOME_DOOR + Vector2i.DOWN):
+		return
+	_take_road_step(Vector2i(_scene.HOME_DOOR.x, 27))
+	for x: int in range(_scene.HOME_DOOR.x + 1, _scene.SHOP_DOOR.x + 1):
+		if not _take_road_step(Vector2i(x, 27)):
+			return
+	_expect(not _scene._is_walkable(_scene.SHOP_DOOR + Vector2i.LEFT),
+		"the Mart wall still blocks movement")
+
+
+func _take_road_step(tile: Vector2i) -> bool:
+	if not _expect(_scene._char_at(tile) == "p", "visible dirt road at %s" % tile):
+		return false
+	var direction: Vector2i = tile - _scene.player_tile
+	_scene._free_step(Vector2(direction), float(_scene.TILE) / 100.0)
+	return _expect(_scene.player_tile == tile, "the player can walk along the road to %s" % tile)
+
+
+func _test_lab_exit() -> void:
+	var doorstep := Vector2i(8, 8)
+	_scene.player_tile = doorstep
+	_scene.player_pos = _scene._tile_to_feet(doorstep)
+	_scene.walk_test_running = false
+	_scene._free_step(Vector2.UP, float(_scene.TILE) / 100.0)
+	if not _expect(await _wait_for_scene(LAB_SCENE), "walking through the lab door enters the lab"):
+		return
+
+	var lab: Variant = current_scene
+	lab._free_step(Vector2.DOWN, float(lab.TILE) / 100.0)
+	_expect(lab.exiting, "stepping onto the lab's exit mat starts the return to town")
+	var deadline := Time.get_ticks_msec() + 3000
+	var saw_empty_scene := false
+	while Time.get_ticks_msec() < deadline:
+		await process_frame
+		if current_scene == null:
+			saw_empty_scene = true
+		elif current_scene.scene_file_path == OVERWORLD_SCENE:
+			break
+	if not _expect(current_scene != null and current_scene.scene_file_path == OVERWORLD_SCENE,
+			"the lab exit returns to Aurea"):
+		return
+	_expect(not saw_empty_scene, "the lab exit keeps the scene present through frame boundaries")
+	_scene = current_scene
+	_expect(_scene.player_tile == doorstep and _state.return_tile == doorstep
+		and not _scene._collides(_scene.player_pos), "the player returns to the walkable lab doorstep")
+	_expect(_scene.camera.get_screen_center_position().y >= _scene.player_pos.y - 1.0,
+		"the outdoor camera is ready at the doorstep")
+	_take_road_step(doorstep + Vector2i.DOWN)
+
+
+func _wait_for_scene(path: String) -> bool:
+	var deadline := Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < deadline:
+		await process_frame
+		if current_scene != null and current_scene.scene_file_path == path:
+			return true
+	return false

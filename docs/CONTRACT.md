@@ -52,7 +52,7 @@ when Showdown knows it, `types`. Player `switch`/`drag` events also carry
 
 ### Bag actions
 
-A move request in a wild battle carries `catchOdds`, a map from ball keys to probabilities in [0, 1]. The client shows only stocked balls. Recompute on each request, including after switches. Display rounding reserves 100% for a guaranteed catch.
+A move request in a wild battle carries `catchOdds`, a map from ball keys to probabilities in [0, 1]. The simulation recomputes odds on each request, including after switches. The client shows stocked balls without percentages.
 
 During a normal move request, medicine targets the original zero-based `partyIndex`. The server checks its remaining stock, the target and the turn before applying healing. It emits `medicine {item, partyIndex, pokemon, active, hp, maxhp, restored}` and spends the player's turn. Debit inventory on this event. Invalid choices leave stock and the turn intact. Revive can target a partner that fainted during the current battle. Previously fainted partners are absent from the simulation and can be revived in the field.
 
@@ -147,7 +147,7 @@ Enemy: Rookidee / Yamper / Chewtle (level 50).
 
 `state/game_state.gd` (autoload `GameState`) persists save version 3 to
 `user://save.json` (previous good save kept as `save.json.bak`): party,
-storage, potions, super potions, revives, berries, journal records and claims, money, quest stage/baseline, caught counts, ball counts,
+storage, last healing location, potions, super potions, revives, berries, journal records and claims, money, quest stage/baseline, caught counts, ball counts,
 `has_first_badge`, `battles_completed`, `harvests`, `dynamax_unlocked`,
 `defeated_trainers`, return tile. Loaded values are validated and clamped.
 

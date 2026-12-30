@@ -26,6 +26,9 @@ func build(tiles: Array, columns: int, textures: Dictionary, grass: FieldGrass,
 		var image := texture.get_image()
 		image.convert(Image.FORMAT_RGBA8)
 		images[key] = image
+	var sand: Image = images["path"].duplicate()
+	sand.adjust_bcs(1.02, 0.79, 0.58)
+	images["sand"] = sand
 	var tile_rect := Rect2i(0, 0, TILE, TILE)
 	for cy: int in range(0, tiles.size(), CHUNK):
 		for cx: int in range(0, columns, CHUNK):
@@ -54,8 +57,10 @@ func build(tiles: Array, columns: int, textures: Dictionary, grass: FieldGrass,
 							if int(hash_tile.call(x + 131, y + 197)) < 2622:
 								base = "flower"
 					ground.blit_rect(images[base], tile_rect, offset)
-					if ch in ["p", "s"]:
+					if ch == "p":
 						ground.blend_rect(images["path"], tile_rect, offset)
+					elif ch == "s":
+						ground.blend_rect(images["sand"], tile_rect, offset)
 					elif ch == "g":
 						grass.bake(ground, offset, Vector2i(x, y), tallgrass_mask.call(x, y), hash_value)
 			var origin := Vector2(cx, cy) * TILE

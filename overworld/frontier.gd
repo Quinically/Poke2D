@@ -13,7 +13,7 @@ const WAYSTATION_DOOR := Vector2i(26, 50)
 const CACHE := Vector2i(15, 57)
 const CACHE_KEY := "willowmere.lookout_cache"
 const CROSSING_SIGN := Vector2i(32, 59)
-const HEIGHTS_SIGN := Vector2i(25, 67)
+const HEIGHTS_SIGN := Vector2i(24, 66)
 const SUMMIT_SIGN := Vector2i(26, 79)
 const TOWN_LIFT := Vector2i(7, 38)
 const SUMMIT_LIFT := Vector2i(20, 84)
@@ -110,7 +110,7 @@ const CHANNELS := [
 const MAIN_TRAIL := [
 	Rect2i(8, 42, 1, 4), Rect2i(8, 45, 12, 1), Rect2i(19, 45, 1, 7),
 	Rect2i(19, 51, 12, 1), Rect2i(30, 51, 1, 8), Rect2i(30, 58, 4, 1),
-	Rect2i(33, 58, 1, 5), Rect2i(33, 64, 1, 4),
+	Rect2i(33, 58, 1, 5),
 ]
 const RIDGE_TRAIL := [
 	Rect2i(33, 64, 1, 4), Rect2i(23, 67, 11, 1), Rect2i(23, 67, 1, 6),
@@ -130,12 +130,12 @@ const TREES := [
 	Vector2i(7, 47), Vector2i(10, 49), Vector2i(14, 48), Vector2i(16, 51),
 	Vector2i(21, 44), Vector2i(22, 48), Vector2i(24, 50), Vector2i(37, 48),
 	Vector2i(34, 51), Vector2i(17, 55), Vector2i(13, 56), Vector2i(21, 58),
-	Vector2i(24, 54), Vector2i(26, 58), Vector2i(28, 60), Vector2i(31, 59),
+	Vector2i(24, 54), Vector2i(26, 58), Vector2i(28, 60), Vector2i(28, 58),
 	Vector2i(11, 60), Vector2i(15, 60), Vector2i(17, 61), Vector2i(22, 61),
 	Vector2i(15, 65), Vector2i(17, 67), Vector2i(21, 65), Vector2i(26, 66),
 	Vector2i(29, 64), Vector2i(36, 65), Vector2i(38, 71), Vector2i(16, 71),
-	Vector2i(15, 73), Vector2i(28, 70), Vector2i(32, 74), Vector2i(18, 77),
-	Vector2i(23, 74), Vector2i(29, 77), Vector2i(13, 79), Vector2i(31, 78),
+	Vector2i(15, 73), Vector2i(28, 70), Vector2i(31, 70), Vector2i(17, 77),
+	Vector2i(25, 75), Vector2i(29, 77), Vector2i(13, 79), Vector2i(31, 78),
 	Vector2i(14, 84), Vector2i(31, 84),
 ]
 const ROCKS := [
@@ -190,16 +190,18 @@ static func build(tiles: Array, cols: int) -> void:
 	for area: Rect2i in MAIN_TRAIL:
 		_paint(tiles, area, "p")
 	for area: Rect2i in RIDGE_TRAIL:
-		_paint(tiles, area, "c")
+		_paint(tiles, area, "t")
 	_paint(tiles, Rect2i(8, 40, 1, 2), "b")
 	_paint(tiles, Rect2i(32, CROSSING_ROW, 3, 2), "b")
-	_paint(tiles, Rect2i(26, 50, 1, 2), "p")
-	_paint(tiles, Rect2i(14, 57, 6, 1), "p")
+	# The lookout spur bends around the cache to reach the tram landing.
+	_paint(tiles, Rect2i(14, 56, 3, 1), "p")
+	_paint(tiles, Rect2i(14, 57, 1, 1), "p")
+	_paint(tiles, Rect2i(16, 57, 4, 1), "p")
 	_paint(tiles, Rect2i(19, 52, 1, 5), "p")
 	# A cut through the headland is the sole entrance to the summit terrace.
 	_paint(tiles, Rect2i(1, SUMMIT_ROW, 10, 1), "w")
 	_paint(tiles, Rect2i(11, SUMMIT_ROW, 24, 1), "#")
-	_paint(tiles, Rect2i(23, SUMMIT_ROW, 3, 1), "c")
+	_paint(tiles, Rect2i(23, SUMMIT_ROW, 3, 1), "t")
 	_paint(tiles, Rect2i(18, 82, 13, 4), "a")
 	_paint(tiles, Rect2i(20, 81, 9, 6), "a")
 	for spot: Vector2i in TRAINER_TILES:
@@ -269,7 +271,7 @@ static func interact(field: Variant, target: Vector2i) -> bool:
 	if TRAINER_TILES.has(target):
 		_talk_trainer(field, String(TRAINER_TILES[target]))
 	elif target == WAYSTATION_DOOR:
-		field._rest_at_home()
+		field._rest_at_home(GameState.HEALING_WAYSTATION)
 	elif target in LIFT_TILES:
 		_use_lift(field, target)
 	elif target == CACHE:
@@ -327,8 +329,10 @@ static func minimap_color(tile: Vector2i, ch: String, normal: Color) -> Color:
 	match ch:
 		"b":
 			return Color("734938") if blocks(tile) else Color("efcf85")
+		"t":
+			return Color("734938") if blocks(tile) else Color("cbd3bb")
 		"c":
-			return Color("734938") if blocks(tile) else Color("bdcabd")
+			return Color("a6b5a7")
 		"a":
 			return Color("e4c892")
 		"#":
@@ -361,7 +365,7 @@ static func draw_ground(canvas: Node2D, tiles: Array, columns: Array, rows: Arra
 			match ch:
 				"b":
 					_draw_bridge(canvas, bounds)
-				"c", "a":
+				"c", "t", "a":
 					_draw_stone(canvas, bounds, ch, fleck)
 				"#":
 					_draw_cliff(canvas, bounds, fleck)
@@ -370,7 +374,7 @@ static func draw_ground(canvas: Node2D, tiles: Array, columns: Array, rows: Arra
 				_:
 					var tint := Color("2d634925") if y < HEIGHTS_ROW else Color("68797451")
 					canvas.draw_rect(bounds, tint)
-			if y == SUMMIT_ROW and ch == "c":
+			if y == SUMMIT_ROW and ch == "t":
 				for stair: int in range(3):
 					var lip := origin + Vector2(0, 4 + stair * 10)
 					canvas.draw_rect(Rect2(lip, Vector2(32, 2)), Color("b7c3bb"))
@@ -397,7 +401,7 @@ static func append_drawables(
 	var station_pos := Vector2(WAYSTATION.position * 32)
 	if area.intersects(Rect2(station_pos, Vector2(176, 144))):
 		drawables.append({
-			"y": station_pos.y + 125.0, "tex": field.tex["house"],
+			"y": station_pos.y + 125.0, "tex": field.tex["house"], "building": "station",
 			"rect": Rect2(station_pos.x - 8.0, station_pos.y - 15.0, 176, 144),
 			"shadow": {"rx": 60.0, "ry": 10.0}, "modulate": Color("d3edee"),
 			"depth_priority": -1,
@@ -533,6 +537,9 @@ static func _draw_stone(canvas: Node2D, bounds: Rect2, kind: String, fleck: int)
 		canvas.draw_rect(Rect2(origin + Vector2(1, 1), Vector2(30, 29)), Color("99aaa0"))
 		canvas.draw_rect(Rect2(origin + Vector2(2, 2), Vector2(28, 2)), Color("b6c3b4"))
 		canvas.draw_rect(Rect2(origin + Vector2(2, 29), Vector2(28, 2)), Color("778f83"))
+	elif kind == "t":
+		canvas.draw_rect(bounds, Color("8e9e86"))
+		canvas.draw_rect(Rect2(origin + Vector2(2, 0), Vector2(28, 32)), Color("a8b69e"))
 	else:
 		canvas.draw_rect(bounds, Color("a3b0a66c"))
 		canvas.draw_rect(Rect2(origin + Vector2(3, 5), Vector2(25, 22)), Color("a4b3ab74"))
@@ -559,13 +566,13 @@ static func _draw_water(
 	var tint := Color("24496163") if tidal else Color("0c68686a")
 	canvas.draw_rect(bounds, tint)
 	var origin := bounds.position
-	if tiles[tile.y][tile.x - 1] in ["s", "c", "r"]:
+	if tiles[tile.y][tile.x - 1] in ["s", "c", "t", "r"]:
 		_draw_water_margin(canvas, origin + Vector2(5, 11 + fleck % 6), true, tidal, fleck, seconds)
-	if tiles[tile.y][tile.x + 1] in ["s", "c", "r"]:
+	if tiles[tile.y][tile.x + 1] in ["s", "c", "t", "r"]:
 		_draw_water_margin(canvas, origin + Vector2(27, 17 + fleck % 6), true, tidal, fleck + 2, seconds)
-	if tiles[tile.y - 1][tile.x] in ["s", "c", "r"]:
+	if tiles[tile.y - 1][tile.x] in ["s", "c", "t", "r"]:
 		_draw_water_margin(canvas, origin + Vector2(9 + fleck % 9, 6), false, tidal, fleck + 4, seconds)
-	if tiles[tile.y + 1][tile.x] in ["s", "c", "r"]:
+	if tiles[tile.y + 1][tile.x] in ["s", "c", "t", "r"]:
 		_draw_water_margin(canvas, origin + Vector2(13 + fleck % 7, 27), false, tidal, fleck + 7, seconds)
 	if fleck < 9:
 		var drift := roundf(sin(seconds * 1.4 + tile.x * 0.7 + tile.y) * (3 if tidal else 1.5))
