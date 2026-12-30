@@ -26,7 +26,7 @@
 - [x] Run automated checks and a rendered playthrough in disposable saves.
 - [x] Add a battle-free survey, repeatable sightings and a two-way tram at Willowmere Waystation.
 
-## Windows release
+## PC release
 
 - [x] Respawn a defeated party at home or the most recent rest stop.
 - [x] Hide catch percentages and slow the throw, shakes and reveal.
@@ -34,6 +34,7 @@
 - [x] Fix the blue frame when leaving the lab and clear the marked roads.
 - [x] Add a persistent font switch and distinct building exteriors.
 - [x] Package a standalone Windows 11 x64 ZIP with a launcher and test it under Wine.
+- [x] Package and verify Linux x64 with offline startup, battles, single-instance handling and shutdown.
 
 ## Ideas to playtest next
 

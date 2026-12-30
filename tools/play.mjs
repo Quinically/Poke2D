@@ -6,20 +6,28 @@
 // closed when the game exits, including on Ctrl+C / SIGTERM.
 
 import {spawn} from 'node:child_process';
-import {constants as signalConstants} from 'node:os';
+import {mkdirSync} from 'node:fs';
+import {constants as signalConstants, homedir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const HOST = '127.0.0.1';
-const portable = process.platform === 'win32' && process.env.POKE_PORTABLE === '1';
+const portable = process.env.POKE_PORTABLE === '1' && ['linux', 'win32'].includes(process.platform);
+const portableLinux = portable && process.platform === 'linux';
 let PORT = portable ? 0 : Number(process.env.POKE_SIDECAR_PORT ?? 8765);
 const healthURL = () => `http://${HOST}:${PORT}/health`;
-const GODOT_BIN = process.env.GODOT_BIN || 'godot';
-
-// Run from the repo root regardless of the caller's cwd. This must happen
-// before importing the sidecar: server.mjs creates `logs/` relative to cwd.
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-process.chdir(repoRoot);
+const GODOT_BIN = process.env.GODOT_BIN || (portableLinux ? path.join(repoRoot, 'Poke2D') : 'godot');
+
+// The sidecar writes logs relative to cwd. Godot gets the package cwd below.
+if (portableLinux) {
+  const stateHome = process.env.XDG_STATE_HOME ?? '';
+  const stateDir = path.join(path.isAbsolute(stateHome) ? stateHome : path.join(homedir(), '.local', 'state'), 'Poke2D');
+  mkdirSync(stateDir, {recursive: true, mode: 0o700});
+  process.chdir(stateDir);
+} else {
+  process.chdir(repoRoot);
+}
 const {createSidecarServer} = await import('../sidecar/server.mjs');
 
 let server = null; // sidecar server we own (null when reusing someone else's)

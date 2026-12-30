@@ -2,15 +2,16 @@
 
 A two-badge adventure through Aurea Town, Route 1, Willowmere and Tidewatch Heights. The Godot 4.8 client talks to a local Node sidecar for battles (Gen 8 rules via pokemon-showdown); the sidecar is authoritative and Godot never computes damage. Sprite, cry and progression data are cached in this checkout.
 
-## Play on Windows 11
+## Download for your PC
 
-**[Download Poke2D for Windows x64](https://github.com/Quinically/Poke2D/releases/latest/download/Poke2D-Windows-x64.zip)**
+| System | Download | Start playing |
+| --- | --- | --- |
+| Windows 11 x64 | [Poke2D-Windows-x64.zip](https://github.com/Quinically/Poke2D/releases/latest/download/Poke2D-Windows-x64.zip) | Choose **Extract All**, open the Poke2D folder and double-click **Play.exe**. |
+| Linux x64 | [Poke2D-Linux-x64.tar.gz](https://github.com/Quinically/Poke2D/releases/latest/download/Poke2D-Linux-x64.tar.gz) | Extract the archive, open the Poke2D folder and run **Play** or type `./Play` in that folder. |
 
-1. Right-click the downloaded ZIP and choose **Extract All**.
-2. Open the extracted **Poke2D** folder and double-click **Play.exe**. Keep the **Game** folder beside it.
-3. Face Professor Hawthorne by the sign and press **E**. Arrow keys and **Enter** work throughout the menus.
+Keep the **Game** folder beside the launcher. Both downloads include Godot, Node and the battle service. Play offline. Closing the window stops the service. The Windows build is unsigned.
 
-Godot, Node and the local battle service are included. Play offline. Closing the game stops the service. The build is unsigned. Saves live in `%APPDATA%\Godot\app_userdata\Poke2D`. Extract future updates into a fresh folder to keep your progress.
+**First steps** — Walk with the arrows or WASD, hold Shift to run, face the professor and press E. Press Esc to change fonts, open the Field Journal or save.
 
 ## Run from source
 
@@ -112,8 +113,14 @@ See [docs/CONTRACT.md](docs/CONTRACT.md) for the sidecar HTTP API, battle events
 
 See [progression research and proposed activities](docs/PROGRESSION.md) and the [playtest checklist](TODO.md).
 
-## Build the portable ZIP
+## Build the desktop downloads
 
-Run `npm ci` and `python3 tools/windows/build.py` on Linux with Godot 4.8, Go, Python 3 and curl. The build uses the Arch Linux Godot and Go license paths. On another distribution, provide `tools/windows/Godot.txt` with the Godot license and use a Go installation with its LICENSE under GOROOT.
+Run `npm ci` on Linux with Godot 4.8, Go, Python 3.12+ and curl.
 
-The script downloads the official Godot 4.8 export templates and Node 22.24.0 for Windows x64, verifies their SHA-256 checksums, and caches the runtime files under `~/.cache/poke2d-win`. The first build downloads about 1.4 GB. The game is exported from a temporary copy containing only game resources. Distribute `dist/Poke2D-Windows-x64.zip` intact.
+- `python3 tools/build_desktop.py linux` creates `dist/Poke2D-Linux-x64.tar.gz`.
+- `python3 tools/linux/verify.py` extracts the Linux package into a temporary folder, runs the opening quest and battle tests, and checks duplicate launches and shutdown with the system tools off PATH.
+- `python3 tools/build_desktop.py windows` creates `dist/Poke2D-Windows-x64.zip`. The previous command `python3 tools/windows/build.py` still works.
+
+The build uses the Arch Linux Godot and Go license paths. On another distribution, provide `tools/windows/Godot.txt` with the Godot license and use a Go installation with its LICENSE under GOROOT.
+
+The script downloads the official Godot 4.8 export templates and Node 22.24.0 for the selected x64 platform, verifies their SHA-256 checksums, and caches the runtime files under `~/.cache/poke2d-win`. Each uncached platform needs about 1.4 GB of downloads. The game is exported from a temporary copy containing only game resources. Distribute the archive intact.
