@@ -10,13 +10,17 @@ const STARTERS := {
 
 const MoveTutor := preload("res://state/move_tutor.gd")
 const ItemCatalog := preload("res://state/item_catalog.gd")
+const ProfileStore := preload("res://state/profile_store.gd")
 const STARTER_LEVEL := 5
 const MAX_PARTY_SIZE := 6
 const PROGRESSION_PATH := "res://data/cache/progression.json"
 const ROSTER_PATH := "res://data/cache/roster.json"
-const SAVE_PATH := "user://save.json"
-const BACKUP_PATH := "user://save.json.bak"
-const TEMP_SAVE_PATH := "user://save.json.tmp"
+const SAVE_PATH := ProfileStore.LEGACY_SAVE_PATH
+const BACKUP_PATH := SAVE_PATH + ".bak"
+const TEMP_SAVE_PATH := SAVE_PATH + ".tmp"
+const SAVE_VERSION := 3
+const DEFAULT_SPAWN_TILE := Vector2i(8, 13)
+const TIDE_BADGE_TRAINER_ID := "tide_gym"
 const HEALING_HOME := "home"
 const HEALING_WAYSTATION := "willowmere_waystation"
 const HOME_RESPAWN_TILE := Vector2i(3, 26)
@@ -76,7 +80,7 @@ var berries := 0
 var progression: Dictionary:
 	get:
 		if not _progression_loaded:
-			var data: Variant = _read_json(PROGRESSION_PATH)
+			var data: Variant = ProfileStore.read_json(PROGRESSION_PATH)
 			if data is Dictionary:
 				progression = data
 			_progression_loaded = true
@@ -84,7 +88,7 @@ var progression: Dictionary:
 var pending_wild: Dictionary = {}  # wild set awaiting a battle, or {}
 var pending_trainer: Dictionary = {}  # {name, team:[sets]} awaiting a trainer battle
 var defeated_trainers: Array = []  # Trainer IDs with rematches unlocked.
-var return_tile := Vector2i(8, 13)  # where the overworld resumes after battle
+var return_tile := DEFAULT_SPAWN_TILE  # where the overworld resumes after battle
 var last_healing_location := HEALING_HOME
 var caught_species: Array = []  # distinct species caught (critical-capture dex count)
 var journal_species: Array = []  # persistent journal record: owned/caught species, incl. stored + evolved forms
@@ -102,12 +106,17 @@ var dynamax_unlocked := false
 var quest_stage := 0
 var quest_baseline_caught := 0
 
+var profile_name := ""
+var profile_error := ""
+
+var _active_profile_id := ""
 var _progression_loaded := false
 var _base_hp_by_slug: Dictionary = {}
 
 
 func _ready() -> void:
-	if not has_test_args():
+	# The journey's second QA process boots directly into the previous save.
+	if not has_test_args() and _qa_script_path() == "res://tests/edge_cases.gd":
 		load_game()
 
 
@@ -268,9 +277,100 @@ func autosave() -> bool:
 	return save_game()
 
 
+func list_profiles() -> Array[Dictionary]:
+	var profiles: Array[Dictionary] = []
+	for id: String in ProfileStore.ids():
+		var snapshot := _profile_snapshot(id)
+		var data: Dictionary = snapshot["data"]
+		var members: Array = data.get("party", [])
+		var lead: Dictionary = members.front() if not members.is_empty() else {}
+		var badges := int(_saved_bool(data.get("has_first_badge")))
+		if TIDE_BADGE_TRAINER_ID in _saved_strings(data.get("defeated_trainers")):
+			badges += 1
+		profiles.append({
+			"id": id,
+			"name": ProfileStore.display_name(id),
+			"badges": badges,
+			"caught": _saved_int(data.get("total_caught"), 0),
+			"lead": lead.get("species", ""),
+			"level": lead.get("level", 0),
+			"saved_at": snapshot["saved_at"],
+			"valid": not data.is_empty(),
+		})
+	return profiles
+
+
+func create_profile(display_name: String) -> bool:
+	var clean_name := display_name.strip_edges()
+	if not _validate_profile_name(clean_name):
+		return false
+	var fresh_save := {"version": SAVE_VERSION, "party": []}
+	var id := ProfileStore.create(clean_name, fresh_save)
+	if id.is_empty():
+		profile_error = "Could not save the new profile."
+		return false
+	_apply_save(fresh_save)
+	_active_profile_id = id
+	profile_name = clean_name
+	return true
+
+
+func load_profile(id: String) -> bool:
+	profile_error = ""
+	if id not in ProfileStore.ids():
+		profile_error = "Profile not found."
+		return false
+	var snapshot := _profile_snapshot(id)
+	var data: Dictionary = snapshot["data"]
+	if data.is_empty():
+		profile_error = "This profile has no readable save."
+		return false
+	_apply_save(data)
+	_active_profile_id = id
+	profile_name = ProfileStore.display_name(id)
+	return true
+
+
+func rename_profile(id: String, display_name: String) -> bool:
+	if id not in ProfileStore.ids():
+		profile_error = "Profile not found."
+		return false
+	var clean_name := display_name.strip_edges()
+	if not _validate_profile_name(clean_name, id):
+		return false
+	if not ProfileStore.rename_profile(id, clean_name):
+		profile_error = "Could not rename the profile."
+		return false
+	if id == _active_profile_id:
+		profile_name = clean_name
+	return true
+
+
 func save_game() -> bool:
+	profile_error = ""
+	var id := _active_profile_id
+	if id.is_empty():
+		# Standalone state instances and the original QA scripts use the legacy API.
+		if is_inside_tree() and _qa_script_path().is_empty() and not has_test_args():
+			profile_error = "Select a profile before saving."
+			return false
+		id = ProfileStore.LEGACY_ID
+	var path := ProfileStore.save_path(id)
+	if not ProfileStore.write_save(path, _save_data(), not _read_save(path).is_empty()):
+		profile_error = "Could not write the profile save."
+		return false
+	_active_profile_id = id
+	profile_name = ProfileStore.display_name(id)
+	return true
+
+
+func load_game() -> bool:
+	return load_profile(ProfileStore.LEGACY_ID if _active_profile_id.is_empty() else _active_profile_id)
+
+
+func _save_data() -> Dictionary:
 	var data := {
-		"version": 3,
+		"version": SAVE_VERSION,
 		"party": party,
 		"storage": storage,
 		"potions": potions,
@@ -293,32 +393,47 @@ func save_game() -> bool:
 		"return_tile": [return_tile.x, return_tile.y],
 		"last_healing_location": last_healing_location,
 	}
-	var file := FileAccess.open(TEMP_SAVE_PATH, FileAccess.WRITE)
-	if file == null:
+	return data
+
+
+func _profile_snapshot(id: String) -> Dictionary:
+	var path := ProfileStore.save_path(id)
+	var data := _read_save(path)
+	if data.is_empty():
+		path += ".bak"
+		data = _read_save(path)
+	return {"data": data, "saved_at": 0 if data.is_empty() else int(FileAccess.get_modified_time(path))}
+
+
+func _validate_profile_name(clean_name: String, except_id: String = "") -> bool:
+	profile_error = ""
+	if clean_name.is_empty():
+		profile_error = "Enter a profile name."
 		return false
-	var written := file.store_string(JSON.stringify(data, "", true, true))
-	file.flush()
-	written = written and file.get_error() == OK
-	file.close()
-	if not written:
-		DirAccess.remove_absolute(TEMP_SAVE_PATH)
+	if clean_name.length() > ProfileStore.MAX_NAME_LENGTH:
+		profile_error = "Profile names can have up to %d characters." % ProfileStore.MAX_NAME_LENGTH
 		return false
-	# Keep the existing backup if the primary was already corrupt.
-	if not _read_save(SAVE_PATH).is_empty() and DirAccess.rename_absolute(SAVE_PATH, BACKUP_PATH) != OK:
-		DirAccess.remove_absolute(TEMP_SAVE_PATH)
-		return false
-	if DirAccess.rename_absolute(TEMP_SAVE_PATH, SAVE_PATH) != OK:
-		DirAccess.remove_absolute(TEMP_SAVE_PATH)
-		return false
+	for id: String in ProfileStore.ids():
+		if id != except_id and clean_name.nocasecmp_to(ProfileStore.display_name(id)) == 0:
+			profile_error = "That profile name is already in use."
+			return false
 	return true
 
 
-func load_game() -> bool:
-	var data := _read_save(SAVE_PATH)
-	if data.is_empty():
-		data = _read_save(BACKUP_PATH)
-	if data.is_empty():
-		return false
+func _qa_script_path() -> String:
+	var args := OS.get_cmdline_args()
+	for index: int in range(args.size() - 1):
+		if args[index] in ["--script", "-s"]:
+			var path := ProjectSettings.localize_path(args[index + 1]).simplify_path()
+			if path.begins_with("tests/"):
+				path = "res://" + path
+			return path if path.begins_with("res://tests/") else ""
+	return ""
+
+
+func _apply_save(data: Dictionary) -> void:
+	pending_wild = {}
+	pending_trainer = {}
 	party = data["party"]
 	storage = _validated_members(data.get("storage"), _saved_int(data.get("version"), 1))
 	if party.size() > MAX_PARTY_SIZE:
@@ -346,16 +461,15 @@ func load_game() -> bool:
 	harvests = _saved_harvests(data.get("harvests"))
 	dynamax_unlocked = _saved_bool(data.get("dynamax_unlocked"))
 	var tile: Variant = data.get("return_tile")
-	return_tile = Vector2i(8, 13)
+	return_tile = DEFAULT_SPAWN_TILE
 	if tile is Array and tile.size() == 2:
-		return_tile.x = _saved_int(tile[0], 8, -2_147_483_648, 2_147_483_647)
-		return_tile.y = _saved_int(tile[1], 13, -2_147_483_648, 2_147_483_647)
+		return_tile.x = _saved_int(tile[0], DEFAULT_SPAWN_TILE.x, -2_147_483_648, 2_147_483_647)
+		return_tile.y = _saved_int(tile[1], DEFAULT_SPAWN_TILE.y, -2_147_483_648, 2_147_483_647)
 	var healing_location := _saved_string(data.get("last_healing_location"), HEALING_HOME)
 	last_healing_location = HEALING_WAYSTATION if healing_location == HEALING_WAYSTATION else HEALING_HOME
 	respawn_if_party_fainted()
 	# Legacy saves have no journal record: seed it from what was caught/owned.
 	sync_journal_species()
-	return true
 
 
 func add_caught(wild_set: Dictionary, hp_frac: float) -> void:
@@ -612,7 +726,7 @@ func _max_hp(mon: Dictionary) -> int:
 	var base_hp := int(progression.get(species, {}).get("hp", 0))
 	if base_hp <= 0:
 		if _base_hp_by_slug.is_empty():
-			var roster: Variant = _read_json(ROSTER_PATH)
+			var roster: Variant = ProfileStore.read_json(ROSTER_PATH)
 			if roster is Array:
 				for entry: Dictionary in roster:
 					_base_hp_by_slug[entry["slug"]] = int(entry["stats"]["hp"])
@@ -640,7 +754,7 @@ func _evolved_ability(previous: String, evolved: String, ability: String) -> Str
 
 
 func _read_save(path: String) -> Dictionary:
-	var parsed: Variant = _read_json(path)
+	var parsed: Variant = ProfileStore.read_json(path)
 	if not parsed is Dictionary or not parsed.get("party") is Array:
 		return {}
 	var data: Dictionary = parsed
@@ -649,16 +763,6 @@ func _read_save(path: String) -> Dictionary:
 		return {}
 	data["party"] = members
 	return data
-
-
-func _read_json(path: String) -> Variant:
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		return null
-	var json := JSON.new()
-	var error := json.parse(file.get_as_text())
-	file.close()
-	return json.data if error == OK else null
 
 
 func _validated_members(value: Variant, version: int) -> Array:

@@ -54,6 +54,8 @@ try {
     await isolatedGodot('journal_test', 'JOURNAL PASS');
     await isolatedGodot('frontier_test', 'FRONTIER PASS');
     await isolatedGodot('survey_test', 'SURVEY PASS');
+    await isolatedGodot('profile_test', 'Profile tests: 0 failure(s)');
+    await isolatedGodot('start_menu_test', 'START MENU PASS');
   }
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');

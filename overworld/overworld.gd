@@ -118,6 +118,7 @@ func _ready() -> void:
 	camera.force_update_scroll()
 
 	_build_dialogue_ui()
+	_latch_menu_input()
 	_open_log()
 	_olog("overworld start, spawn=%s" % str(player_tile))
 
@@ -437,10 +438,10 @@ func _build_pause_ui(layer: CanvasLayer) -> void:
 	pause_panel.visible = false
 	layer.add_child(pause_panel)
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 6)
 	pause_panel.add_child(vbox)
 	var title := Label.new()
-	title.text = "Menu"
+	title.text = "Menu   /   " + GameState.profile_name
 	title.add_theme_font_size_override("font_size", 26)
 	title.add_theme_color_override("font_color", Color(0.12, 0.12, 0.16))
 	vbox.add_child(title)
@@ -455,9 +456,9 @@ func _build_pause_ui(layer: CanvasLayer) -> void:
 		if pause_open:
 			pause_body.text = _pause_text()
 	)
-	for spec in [["Resume", "_close_pause"], ["Party & PC", "_show_party_summary"], ["Bag", "_show_bag_summary"], ["Field Journal", "_show_journal"], ["Save", "_do_save"], ["Font · " + GameFont.selected, "_cycle_font"]]:
+	for spec in [["Resume", "_close_pause"], ["Party & PC", "_show_party_summary"], ["Bag", "_show_bag_summary"], ["Field Journal", "_show_journal"], ["Save", "_do_save"], ["Font · " + GameFont.selected, "_cycle_font"], ["Save & Switch Player", "_save_and_switch"]]:
 		var b := _menu_button(String(spec[0]), Color("d2eee3") if spec[0] == "Save" else Color.WHITE)
-		b.custom_minimum_size = Vector2(0, 44)
+		b.custom_minimum_size = Vector2(0, 40)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 20)
 		if spec[1] == "_cycle_font":
@@ -617,8 +618,18 @@ func _show_bag_summary() -> void:
 func _do_save() -> void:
 	GameState.return_tile = player_tile
 	_confirm()
-	pause_body.text = "Saved!" if GameState.save_game() else "Save failed."
+	pause_body.text = "Saved for %s!" % GameState.profile_name if GameState.save_game() else "Save failed."
 	_olog("saved game (money=%d, party=%d)" % [GameState.money, GameState.party.size()])
+
+
+func _save_and_switch() -> void:
+	GameState.return_tile = player_tile
+	if not GameState.save_game():
+		pause_body.text = "Could not save. You are still playing as %s." % GameState.profile_name
+		return
+	_confirm()
+	if get_tree().change_scene_to_file("res://overworld/start_menu.tscn") != OK:
+		pause_body.text = "Game saved, but the start menu could not open."
 
 
 func _refresh_money() -> void:

@@ -42,7 +42,7 @@ def check(folder):
         for test in ['integration.mjs', 'wild-integration.mjs']:
             subprocess.run([package / 'Game/node', ROOT / 'tests' / test], check=True,
                            cwd=folder, env=dict(env, POKE_SIDECAR_URL=f'http://127.0.0.1:{port}'), timeout=15)
-        if game.wait(timeout=25) or "overworld start" not in log.read_text() or 'ERROR:' in log.read_text():
+        if game.wait(timeout=25) or "start menu ready" not in log.read_text() or 'ERROR:' in log.read_text():
             raise RuntimeError(log.read_text())
     with socket.socket() as probe:
         if probe.connect_ex(('127.0.0.1', port)) == 0:

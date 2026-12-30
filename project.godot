@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Poke2D"
-run/main_scene="res://overworld/overworld.tscn"
+run/main_scene="res://overworld/start_menu.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 
 [autoload]

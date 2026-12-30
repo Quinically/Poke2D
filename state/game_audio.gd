@@ -188,7 +188,7 @@ func _track_for_current_scene() -> String:
 		path = scene.name.to_lower()
 	if path == BATTLE_SCENE_PATH or path == "battle":
 		return BATTLE_TRACK_PATH
-	if path == OVERWORLD_SCENE_PATH or path == LAB_SCENE_PATH or path == "overworld" or path == "interior":
+	if path == "res://overworld/start_menu.tscn" or path == OVERWORLD_SCENE_PATH or path == LAB_SCENE_PATH or path == "overworld" or path == "interior":
 		return FIELD_TRACK_PATH
 	return ""
 

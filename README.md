@@ -94,7 +94,7 @@ If your whole party faints, everyone recovers outside your last rest stop. The s
 
 ## Saving
 
-Progress loads on launch and the previous good save is kept as a backup (`~/.local/share/godot/app_userdata/Poke2D/` on this Linux desktop). Use **Esc → Save** any time, but important actions also autosave: choosing a starter, finishing the professor's quest or taking the ball refill, buying or selling at the Mart, filing observations, claiming Journal prizes, harvesting berries, resting at home, closing Party & PC (or the lab terminal) after changes, receiving the Dynamax Band, and when any battle settles. Autosave never runs mid-battle.
+The game opens on a start menu: pick an existing trainer (in creation order; your original save appears first as "Trainer" and can be renamed), rename, or choose **New Game** and enter a name. Use **Esc → Save & Switch Player** in-game to save and return to this menu. Each trainer has their own save, with the previous good copy kept as a backup (`~/.local/share/godot/app_userdata/Poke2D/` on this Linux desktop). Use **Esc → Save** any time, but important actions also autosave: choosing a starter, finishing the professor's quest or taking the ball refill, buying or selling at the Mart, filing observations, claiming Journal prizes, harvesting berries, resting at home, closing Party & PC (or the lab terminal) after changes, receiving the Dynamax Band, and when any battle settles. Autosave never runs mid-battle.
 
 ## Shiny Pokémon
 

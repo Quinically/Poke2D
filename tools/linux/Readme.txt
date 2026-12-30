@@ -9,6 +9,8 @@ Poke2D for Linux PCs (x86-64)
 The game includes its own Godot and Node runtimes. No installation,
 administrator privileges or internet connection are required.
 
+At the start menu, load a trainer or choose New Game. Esc > Save & Switch Player returns here.
+
 Walk with the arrow keys or WASD. Hold Shift to run. Face the professor
 and press E. Use arrows and Enter for choices. Esc opens the menu.
 

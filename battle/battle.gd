@@ -1517,7 +1517,7 @@ func _side_of_ref(ref: String) -> String:
 
 
 func _side_display_name(side: String) -> String:
-	return enemy_name if side == "p2" else "Ash"
+	return enemy_name if side == "p2" else GameState.profile_name
 
 
 func _update_hp_from_event(ref: String, ev: Dictionary) -> void:
