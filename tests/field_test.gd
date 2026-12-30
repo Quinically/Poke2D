@@ -1,0 +1,296 @@
+extends SceneTree
+## Field tests: regional species, Lia/badge level scaling, per-bush berry
+## regrowth, save reload, and objective gates against the real overworld
+## scene. Run with a fresh XDG_DATA_HOME, e.g.
+##   XDG_DATA_HOME=$(mktemp -d) godot --headless --script res://tests/field_test.gd
+
+const OVERWORLD_SCENE := "res://overworld/overworld.tscn"
+const SAVE_PATHS := ["user://save.json", "user://save.json.bak", "user://save.json.tmp"]
+
+var _state
+var _scene
+var _failures := 0
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	for path: String in SAVE_PATHS:
+		if FileAccess.file_exists(path):
+			printerr("Run field tests with an empty XDG_DATA_HOME to isolate the save files.")
+			quit(1)
+			return
+	_state = root.get_node("GameState")
+	change_scene_to_file(OVERWORLD_SCENE)
+	await scene_changed
+	_scene = current_scene
+	if not _expect(_scene != null and _scene.scene_file_path == OVERWORLD_SCENE, "overworld scene loads"):
+		_finish()
+		return
+	# Direct API calls only from here on; keep the scene from walking away.
+	_scene.set("walk_test_running", true)
+	_test_regional_species_and_levels()
+	_test_berry_regrowth()
+	_test_save_reload()
+	_test_objective_gates()
+	_finish()
+
+
+func _finish() -> void:
+	for path: String in SAVE_PATHS:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	if _failures == 0:
+		print("FIELD PASS")
+		quit(0)
+	else:
+		printerr("FIELD FAIL: %d failure(s)" % _failures)
+		quit(1)
+
+
+func _expect(condition: bool, message: String) -> bool:
+	if not condition:
+		_failures += 1
+		printerr("FIELD FAIL: ", message)
+	return condition
+
+
+func _reset_state() -> void:
+	_state.party = []
+	_state.storage = []
+	_state.pending_wild = {}
+	_state.pending_trainer = {}
+	_state.defeated_trainers = []
+	_state.caught_species = []
+	_state.total_caught = 0
+	_state.money = 0
+	_state.potions = 0
+	_state.ball_counts = {"poke": 5, "great": 0, "ultra": 0, "master": 0}
+	_state.has_first_badge = false
+	_state.battles_completed = 0
+	_state.harvests = {}
+	_state.dynamax_unlocked = false
+	_state.quest_stage = 3
+	_state.quest_baseline_caught = 0
+	_state.return_tile = Vector2i(8, 13)
+
+
+# ---------------------------------------------------------------------------
+# Regional species and level scaling
+# ---------------------------------------------------------------------------
+
+func _test_regional_species_and_levels() -> void:
+	var town_tile := Vector2i(18, 10)     # tall grass east of the lab, y < 30
+	var route_tile := Vector2i(15, 36)    # Route 1 tall grass, y >= 30
+	_expect(_scene._char_at(town_tile) == "g", "town test tile is tall grass")
+	_expect(_scene._char_at(route_tile) == "g", "Route 1 test tile is tall grass")
+
+	var town_bases := _slot_bases(_scene.ROUTE102_SLOTS)
+	var route_bases := _slot_bases(_scene.ROUTE1_SLOTS)
+	_expect(not town_bases.is_empty() and not route_bases.is_empty(), "both regional tables are populated")
+	for species: String in ["Rookidee", "Yamper", "Chewtle"]:
+		_expect(route_bases.has(species), "Route 1 table has %s" % species)
+		_expect(not town_bases.has(species), "town table lacks Route 1 species %s" % species)
+	_expect(town_bases.has("Poochyena") and town_bases.has("Wurmple"),
+		"town table keeps its Route 102 species")
+
+	# Property check over real rolls: every roll belongs to the region the
+	# player is standing in, at a table level plus the current offset.
+	_reset_state()
+	_scene.set("player_tile", town_tile)
+	_roll_region(town_bases, 0, "town before Lia/badge")
+	_scene.set("player_tile", route_tile)
+	var base_offset: int = _scene._route_level_offset()
+	_roll_region(route_bases, base_offset, "Route 1 before Lia/badge")
+
+	_state.defeated_trainers = ["lia_route1"]
+	var after_lia: int = _scene._route_level_offset()
+	_expect(after_lia == base_offset + 1, "beating Lia raises Route 1 levels by one")
+	_roll_region(route_bases, after_lia, "Route 1 after Lia")
+	_scene.set("player_tile", town_tile)
+	_roll_region(town_bases, 0, "town levels unchanged after Lia")
+
+	_state.has_first_badge = true
+	var after_badge: int = _scene._route_level_offset()
+	_expect(after_badge == after_lia + 1, "the first badge raises Route 1 levels by one more")
+	_scene.set("player_tile", route_tile)
+	_roll_region(route_bases, after_badge, "Route 1 after badge")
+
+
+func _slot_bases(slots: Array) -> Dictionary:
+	var bases: Dictionary = {}
+	for slot: Dictionary in slots:
+		var species := String(slot.get("species", ""))
+		if species.is_empty() or not slot.has("level"):
+			continue
+		if not bases.has(species):
+			bases[species] = []
+		bases[species].append(int(slot["level"]))
+	return bases
+
+
+func _roll_region(bases: Dictionary, offset: int, label: String) -> void:
+	for attempt: int in range(40):
+		var wild: Dictionary = _scene._roll_wild()
+		var species := String(wild.get("species", ""))
+		if not _expect(bases.has(species), "%s roll %d species %s is regional" % [label, attempt, species]):
+			return
+		var expected_levels: Array = bases[species].duplicate()
+		for i: int in range(expected_levels.size()):
+			expected_levels[i] = int(expected_levels[i]) + offset
+		if not _expect(expected_levels.has(int(wild.get("level", -1))),
+				"%s roll %d %s level matches its slot plus offset %d" % [label, attempt, species, offset]):
+			return
+
+
+# ---------------------------------------------------------------------------
+# Berry bushes: independent regrowth after exactly 3 completed battles
+# ---------------------------------------------------------------------------
+
+func _test_berry_regrowth() -> void:
+	_reset_state()
+	var bushes: Array = _scene.BERRY_BUSHES
+	var regrow: int = int(_scene.BERRY_REGROW_BATTLES)
+	var reward: int = int(_scene.BERRY_REWARD)
+	if not _expect(bushes.size() >= 2 and regrow > 0, "at least two berry bushes with regrowth configured"):
+		return
+	var bush_a: Vector2i = bushes[0]
+	var bush_b: Vector2i = bushes[1]
+	_state.battles_completed = 10
+	_expect(_scene._berry_ready(bush_a) and _scene._berry_ready(bush_b), "both bushes start ripe")
+
+	_gather(bush_a)
+	_expect(_state.money == reward, "harvesting pays the berry reward")
+	_expect(not _scene._berry_ready(bush_a), "harvested bush A is regrowing")
+	_expect(_scene._berry_ready(bush_b), "bush B stays ripe after A is harvested")
+
+	# B is harvested two battles later, so their clocks must differ.
+	_advance_battles(regrow - 1)
+	_expect(not _scene._berry_ready(bush_a), "bush A still regrowing one battle early")
+	_gather(bush_b)
+	_advance_battles(1)
+	_expect(_scene._berry_ready(bush_a), "bush A ripe after %d completed battles" % regrow)
+	_expect(not _scene._berry_ready(bush_b), "bush B still regrowing on its own clock")
+	_gather(bush_a)
+	_expect(_state.money == reward * 3, "second harvest of A pays again")
+
+	_advance_battles(regrow - 2)
+	_expect(not _scene._berry_ready(bush_b), "bush B still regrowing one battle early")
+	_expect(not _scene._berry_ready(bush_a), "bush A regrowing again after its second harvest")
+	_advance_battles(1)
+	_expect(_scene._berry_ready(bush_b), "bush B ripe after %d completed battles" % regrow)
+	_gather(bush_b)
+	_expect(_state.money == reward * 4, "second harvest of B pays again")
+
+
+func _gather(bush: Vector2i) -> void:
+	_scene._gather_berries(bush)
+	_close_dialogue()
+
+
+func _advance_battles(count: int) -> void:
+	_state.battles_completed += count
+
+
+func _close_dialogue() -> void:
+	# _gather_berries opens a one-line dialogue with no callback.
+	if _scene.get("dialogue_open"):
+		_scene._advance_dialogue()
+
+
+# ---------------------------------------------------------------------------
+# Save / reload
+# ---------------------------------------------------------------------------
+
+func _test_save_reload() -> void:
+	_reset_state()
+	_state.add_starter("Grookey")
+	_state.add_caught({"species": "Rookidee", "level": 6, "moves": ["Peck", "Growl"]}, 0.75)
+	_state.money = 4321
+	_state.potions = 2
+	_state.ball_counts = {"poke": 7, "great": 1, "ultra": 0, "master": 0}
+	_state.defeated_trainers = ["lia_route1"]
+	_state.has_first_badge = true
+	_state.battles_completed = 7
+	var bush_a: Vector2i = _scene.BERRY_BUSHES[0]
+	var bush_b: Vector2i = _scene.BERRY_BUSHES[1]
+	_state.harvests = {_scene._berry_key(bush_a): 5, _scene._berry_key(bush_b): 7}
+	_state.quest_stage = 3
+	_state.return_tile = Vector2i(15, 36)
+	var expected_harvests: Dictionary = _state.harvests.duplicate()
+	_expect(_state.save_game(), "save_game writes the settled field state")
+
+	_reset_state()
+	_expect(_state.party.is_empty() and _state.money == 0, "in-memory state scrambled before reload")
+	_expect(_state.load_game(), "load_game restores the saved state")
+	_expect(_state.party.size() == 2 and _state.party[0].species == "Grookey"
+		and _state.party[1].species == "Rookidee" and int(_state.party[1].level) == 6,
+		"party survives save reload")
+	_expect(_state.money == 4321 and _state.potions == 2
+		and int(_state.ball_counts.get("poke", 0)) == 7, "money and items survive save reload")
+	_expect(_state.defeated_trainers == ["lia_route1"] and _state.has_first_badge
+		and _state.battles_completed == 7 and _state.quest_stage == 3
+		and _state.return_tile == Vector2i(15, 36), "progress flags survive save reload")
+	_expect(_state.harvests == expected_harvests, "berry harvest clocks survive save reload")
+	_expect(not _scene._berry_ready(bush_a) and not _scene._berry_ready(bush_b),
+		"reloaded bushes are still regrowing at their saved battle counts")
+
+
+# ---------------------------------------------------------------------------
+# Objective gates
+# ---------------------------------------------------------------------------
+
+func _test_objective_gates() -> void:
+	_reset_state()
+	_state.quest_stage = 0
+	_expect(String(_scene._objective()).to_lower().contains("professor"), "no party: objective points to the professor")
+
+	_state.add_starter("Scorbunny")
+	_state.quest_stage = 2
+	_state.quest_baseline_caught = _state.total_caught
+	_expect(String(_scene._objective()).contains("Catch a wild Pokémon"),
+		"starter chosen but nothing caught: objective is to catch")
+	_state.add_caught({"species": "Poochyena", "level": 3, "moves": ["Tackle"]}, 1.0)
+	_expect(String(_scene._objective()).contains("Report your catch"),
+		"a catch after the baseline moves the objective to the professor")
+
+	_state.quest_stage = 3
+	_state.defeated_trainers = []
+	_state.has_first_badge = false
+	_expect(String(_scene._objective()).contains("Lia"),
+		"quest done, Lia unbeaten: objective is to challenge Lia")
+	_state.defeated_trainers = ["lia_route1"]
+	_expect(String(_scene._objective()).to_lower().contains("gym"),
+		"Lia beaten without a badge: objective is the gym challenge")
+	_state.has_first_badge = true
+	_expect(String(_scene._objective()).contains("Rematch Lia"),
+		"badge earned: objective becomes the Lia rematch")
+
+	# Lia herself is gated twice: unfinished quest, then unusable party.
+	_state.quest_stage = 2
+	_state.pending_trainer = {}
+	_scene._talk_trainer()
+	_expect(String(( _scene.get("dialogue_label") as Label).text).contains("finish the professor")
+		and _state.pending_trainer.is_empty(), "Lia refuses battle before the catch errand is reported")
+	_close_dialogue()
+
+	_state.quest_stage = 3
+	for mon: Dictionary in _state.party:
+		mon["hp_frac"] = 0.0
+	_scene._talk_trainer()
+	_expect(String((_scene.get("dialogue_label") as Label).text).contains("Bring a partner")
+		and _state.pending_trainer.is_empty(), "Lia refuses battle without a usable Pokémon")
+	_close_dialogue()
+
+	_state.heal_party()
+	_state.defeated_trainers = []
+	_state.has_first_badge = false
+	_scene._talk_trainer()
+	_expect(String((_scene.get("dialogue_label") as Label).text).contains("battle")
+		and _state.pending_trainer.is_empty(),
+		"gates open with a usable party; the battle starts only after her dialogue")
+	# Deliberately do not advance this dialogue: its callback would leave the scene.
+	_scene.set("dialogue_open", false)
+	_scene.get("dialogue_panel").hide()

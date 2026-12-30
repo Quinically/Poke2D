@@ -96,6 +96,9 @@ var burst_particles: CPUParticles2D
 var battle_bg: TextureRect
 var wild_mode := false
 var trainer_mode := false
+var enemy_name := "Rival"
+var allow_dynamax := false
+var _battle_settled := false
 var caught_received := false
 var participants: Array[int] = []
 var fainted_slots: Array = []  # player mons that fainted this battle (no XP)
@@ -670,7 +673,10 @@ func _describe_event(ev: Dictionary) -> String:
 		"weather":
 			return "Weather: %s" % String(ev.get("weather", "?"))
 		"switch", "drag":
-			var who := "You" if String(ev.get("side", "")) == "p1" else "Rival"
+			var side := String(ev.get("side", ""))
+			if wild_mode and side == "p2" and type == "switch":
+				return "A wild %s appeared!" % String(ev.get("species", "?"))
+			var who := "You" if side == "p1" else enemy_name
 			return "%s sent out %s! (%d/%d HP)" % [who, String(ev.get("species", "?")), int(ev.get("hp", 0)), int(ev.get("maxhp", 0))]
 		"faint":
 			return "%s fainted!" % poke
@@ -852,6 +858,10 @@ func _start_battle() -> void:
 	wild_mode = not wild_set.is_empty() and not test_battle
 	var trainer_data: Dictionary = GameState.pending_trainer
 	trainer_mode = not trainer_data.is_empty() and not wild_mode and not test_battle
+	allow_dynamax = test_battle or (trainer_mode and GameState.dynamax_unlocked
+		and (bool(trainer_data.get("gym", false)) or GameState.has_first_badge))
+	if trainer_mode:
+		enemy_name = String(trainer_data.get("name", "Rival"))
 	run_button.visible = wild_mode
 	battle_bg.visible = (wild_mode or trainer_mode) and battle_bg.texture != null
 	if wild_mode:
@@ -866,14 +876,16 @@ func _start_battle() -> void:
 		GameState.party_to_sets() if not GameState.party.is_empty() else GameState.starter_sets())
 	var enemy_team: Array = [wild_set] if wild_mode else (
 		trainer_data.get("team", []) if trainer_mode else (_test_enemy_team() if test_battle else _default_enemy_team()))
-	var enemy_name := String(trainer_data.get("name", "Rival")) if trainer_mode else "Rival"
-	_http(HTTPClient.METHOD_POST, "/battles", {
+	var battle_setup := {
 		"player": {"name": "Ash", "team": player_team},
 		"enemy": {"name": enemy_name, "team": enemy_team},
 		"wild": wild_mode,
 		"caughtSpeciesCount": GameState.caught_species.size(),
 		"hasFirstBadge": GameState.has_first_badge,
-	}, "start")
+	}
+	if allow_dynamax:
+		battle_setup["allowDynamax"] = true
+	_http(HTTPClient.METHOD_POST, "/battles", battle_setup, "start")
 
 
 func _default_player_team() -> Array:
@@ -921,6 +933,8 @@ func _on_poll_timeout() -> void:
 func _send_choice(choice: Dictionary) -> void:
 	if interrupted or battle_done or pending_request.is_empty():
 		return
+	if choice.get("type") != "team":
+		GameAudio.play_effect("confirm")
 	response_deadline = Time.get_ticks_msec() + 15000
 	print("[battle] sent choice: ", JSON.stringify(choice))
 	_tech_log("sent choice: %s" % JSON.stringify(choice))
@@ -1021,6 +1035,7 @@ func _present(ev: Dictionary) -> void:
 			var ref := String(ev.get("target", ev.get("pokemon", "")))
 			_update_hp_from_event(ref, ev)
 			if type == "damage":
+				GameAudio.play_effect("hit")
 				await _flash_side(_side_of_ref(ref))
 				_set_dialogue("%s took damage!" % String(ev.get("pokemon", "?")))
 			else:
@@ -1074,6 +1089,7 @@ func _present(ev: Dictionary) -> void:
 				await _present_xp_lines(_award_xp_for(String(side_species.get("p2", "")), int(side_level["p2"])))
 		"dynamax":
 			var side := _side_of_ref(String(ev.get("target", "")))
+			GameAudio.play_effect("power")
 			_set_dialogue("%s Dynamaxed!" % String(ev.get("pokemon", "?")))
 			await _scale_sprite(side, 1.55)
 			await _wait(0.45)
@@ -1122,6 +1138,7 @@ func _present(ev: Dictionary) -> void:
 			await _present_catch_shake(ev)
 		"caught":
 			caught_received = true
+			GameAudio.play_effect("success")
 			var caught_species := String(ev.get("species", "?"))
 			var hp_frac := 1.0
 			if float(ev.get("maxhp", 0)) > 0.0:
@@ -1185,6 +1202,9 @@ func _present(ev: Dictionary) -> void:
 
 
 func _end_battle(ev: Dictionary) -> void:
+	if _battle_settled:
+		return
+	_battle_settled = true
 	battle_done = true
 	_apply_party_hp(ev.get("party_hp"))
 	var won: bool = ev.get("winner", "") == "Ash"
@@ -1193,9 +1213,10 @@ func _end_battle(ev: Dictionary) -> void:
 		if ev.type == "tie":
 			lines.append("The battle ended in a tie.")
 		elif won:
-			lines.append("Victory!")
+			GameAudio.play_effect("victory")
+			lines.append("You defeated %s!" % enemy_name if trainer_mode else "Victory!")
 		else:
-			lines.append("You lost! Everything went black…")
+			lines.append("You lost to %s!" % enemy_name if trainer_mode else "You lost! Everything went black…")
 	if not (wild_mode or trainer_mode):
 		await _present_xp_lines(lines)
 		return
@@ -1210,11 +1231,18 @@ func _end_battle(ev: Dictionary) -> void:
 			GameState.defeated_trainers.append(trainer_id)
 		GameState.money += reward
 		lines.append("You earned ₽%d!" % reward)
-	GameState.pending_trainer = {}
-	GameState.pending_wild = {}
+		if trainer_id == "aurea_gym" and not GameState.has_first_badge:
+			GameState.has_first_badge = true
+			lines.append("You earned the Grove Badge!")
+			lines.append("Wild Pokémon are easier to catch. You can Dynamax in trainer rematches!")
 	var previous := GameState.party.duplicate(true)
 	lines.append_array(GameState.check_evolutions())
 	lines.append_array(_learn_moves(previous))
+	if not fled_received:
+		GameState.battles_completed += 1
+	GameState.pending_trainer = {}
+	GameState.pending_wild = {}
+	GameState.autosave()
 	await _present_xp_lines(lines)
 	await _wait(0.6)
 	get_tree().change_scene_to_file("res://overworld/overworld.tscn")
@@ -1268,6 +1296,7 @@ func _present_catch_begin(ev: Dictionary) -> void:
 	ball_sprite.rotation = 0.0
 	ball_sprite.scale = Vector2.ONE
 	ball_sprite.position = Vector2(950, 460)
+	GameAudio.play_effect("throw")
 	_set_dialogue("You used the %s!" % _ball_display_name(ball))
 	# throw: spin through the air to the target's centre (290,250)
 	var tw := create_tween().set_parallel(true)
@@ -1293,6 +1322,7 @@ func _present_catch_begin(ev: Dictionary) -> void:
 func _present_catch_shake(ev: Dictionary) -> void:
 	if not ball_sprite.visible:
 		return
+	GameAudio.play_effect("shake")
 	var breaking := bool(ev.get("breaks", false))
 	var amp := 22.0 if breaking else 11.0
 	if bool(ev.get("critical", false)):
@@ -1322,7 +1352,7 @@ func _side_of_ref(ref: String) -> String:
 
 
 func _side_display_name(side: String) -> String:
-	return "Rival" if side == "p2" else "Ash"
+	return enemy_name if side == "p2" else "Ash"
 
 
 func _update_hp_from_event(ref: String, ev: Dictionary) -> void:
@@ -1571,12 +1601,14 @@ func _current_moves() -> Array:
 	# Gen 8 requests ALWAYS carry a maxMoves preview list. Only use it when
 	# already Dynamaxed (signalled by canDynamax being absent/false);
 	# otherwise it shadows the real moves (and its entries have no "id").
-	if max_moves.has("maxMoves") and not bool(active.get("canDynamax", false)):
+	if allow_dynamax and max_moves.has("maxMoves") and not bool(active.get("canDynamax", false)):
 		return max_moves["maxMoves"]
 	return active.get("moves", [])
 
 
 func _can_dynamax() -> bool:
+	if not allow_dynamax:
+		return false
 	var active_list: Array = pending_request.get("active", [])
 	if active_list.is_empty():
 		return false
@@ -1616,8 +1648,11 @@ func _award_xp_for(species: String, level: int) -> Array:
 
 
 func _present_xp_lines(lines: Array) -> void:
-	for line in lines:
-		_set_dialogue(String(line))
+	for line: String in lines:
+		if line.contains(" grew to Lv. ") or line.contains(" evolved into "):
+			GameAudio.play_effect("level")
+		_append_battle_log(line)
+		_set_dialogue(line)
 		await _wait(0.85)
 
 

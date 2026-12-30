@@ -1,5 +1,7 @@
 extends SceneTree
 ## Drive Godot input and scene changes with a disposable user directory.
+const STARTING_MOVES := ["Tackle", "Growl"]
+
 var state: Node
 var failed := false
 
@@ -48,6 +50,9 @@ func walk(code: Key, target: int) -> void:
 			key(code, false)
 			await physics_frame
 			return
+		# A rendered window can release held inputs when it loses focus.
+		if not Input.is_key_pressed(code):
+			key(code, true)
 	key(code, false)
 	check(false, "Blocked walking to %d from %s" % [target, current_scene.player_tile])
 
@@ -86,6 +91,16 @@ func capture(label: String) -> void:
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(OS.get_environment("XDG_DATA_HOME") + "/" + label + ".png")
 
+func start_grass_battle() -> void:
+	seed(136)
+	for attempt in 20:
+		if current_scene.encounter_pending:
+			break
+		await walk(KEY_RIGHT if attempt % 2 == 0 else KEY_LEFT, 22 if attempt % 2 == 0 else 16)
+	check(current_scene.encounter_pending and current_scene.grass_time >= 2.5, "grass timing")
+	await scene_changed
+	check(current_scene.name == "Battle", "wild scene")
+
 func run() -> void:
 	if OS.get_environment("POKE_QA_HOME") != OS.get_environment("XDG_DATA_HOME") or OS.get_environment("POKE_QA_HOME").is_empty() or FileAccess.file_exists("user://save.json"):
 		push_error("Use a clean, isolated POKE_QA_HOME and XDG_DATA_HOME")
@@ -101,22 +116,26 @@ func run() -> void:
 	await click("Scorbunny")
 	await dismiss()
 	check(state.party.size() == 1 and state.party[0].level == 5, "starter")
+	check(state.party[0].moves == STARTING_MOVES, "Scorbunny should start with Tackle and Growl")
+	check(state.load_game() and state.party.size() == 1 and state.party[0].moves == STARTING_MOVES
+		and state.quest_stage == 2 and state.return_tile == current_scene.player_tile,
+		"Starter selection did not save the new partner and quest stage")
 	await tap(KEY_ESCAPE)
 	await click("Save")
 	check(state.load_game() and state.return_tile == current_scene.player_tile, "Reload did not restore the saved tile")
 	await tap(KEY_ESCAPE)
-	seed(136)
 	await walk(KEY_RIGHT, 16)
 	await walk(KEY_UP, 10)
-	for attempt in 20:
-		if current_scene.encounter_pending:
-			break
-		await walk(KEY_RIGHT if attempt % 2 == 0 else KEY_LEFT, 22 if attempt % 2 == 0 else 16)
-	check(current_scene.encounter_pending and current_scene.grass_time >= 2.5, "grass timing")
-	await scene_changed
-	check(current_scene.name == "Battle", "wild scene")
-	await battle(true)
+	await start_grass_battle()
+	await battle(true, "wild")
 	check(state.total_caught == 1 and state.party.size() == 2 and state.party[0].xp > 135, "catch and XP")
+	check(state.load_game() and state.total_caught == 1 and state.party.size() == 2 and state.party[0].xp > 135,
+		"The wild battle did not save the catch and XP")
+	await walk(KEY_LEFT, 16)
+	await start_grass_battle()
+	await battle(false)
+	check(state.party[0].level == 6 and state.party[0].moves == ["Tackle", "Growl", "Ember"],
+		"Scorbunny did not learn Ember at level six")
 	await walk(KEY_LEFT, 14)
 	await walk(KEY_DOWN, 13)
 	await walk(KEY_LEFT, 10)
@@ -139,13 +158,22 @@ func run() -> void:
 	await walk(KEY_LEFT, 29)
 	await walk(KEY_UP, 27)
 	await walk(KEY_LEFT, 8)
+	await walk(KEY_UP, 26)
+	await walk(KEY_LEFT, 3)
+	await tap(KEY_UP)
+	await talk()
+	await walk(KEY_RIGHT, 8)
 	await walk(KEY_DOWN, 35)
 	await tap(KEY_RIGHT)
 	await talk()
 	if not current_scene or current_scene.name != "Battle":
 		await scene_changed
-	await battle(false)
+	await battle(false, "trainer")
 	check(state.has_usable_party() and state.money == 2000 and state.defeated_trainers.has("lia_route1"), "trainer payout and usable team")
+	check(state.load_game() and state.money == 2000 and state.defeated_trainers.has("lia_route1"),
+		"Lia's battle did not save the result and payout")
+	check(state.party[0].level >= 6 and state.party[0].moves.slice(0, 3) == ["Tackle", "Growl", "Ember"],
+		"Scorbunny did not learn Ember during the early battles")
 	if current_scene.player_tile.y > 26:
 		await walk(KEY_UP, 26)
 	else:
@@ -159,16 +187,18 @@ func run() -> void:
 	await click("Party")
 	await capture("party")
 	await click("Learn moves")
-	await click("Tackle")
-	await click("Agility")
-	check(state.party[0].moves.has("Tackle") and not state.party[0].moves.has("Agility"), "move replacement")
+	await click("Cancel")
+	var learned_moves: Array = state.party[0].moves.duplicate()
 	await click("Deposit")
-	check(state.storage.size() == 1 and state.party.size() == 1, "deposit")
+	check(state.storage.size() == 1 and state.party.size() == 1 and state.storage[0].moves == learned_moves, "deposit")
 	await click("Withdraw")
-	check(state.storage.is_empty() and state.party.size() == 2, "withdraw")
+	check(state.storage.is_empty() and state.party.size() == 2 and state.party[1].moves == learned_moves, "withdraw")
 	await tap(KEY_ESCAPE)
+	check(state.load_game() and state.party.size() == 2 and state.party[1].moves == learned_moves,
+		"Closing the PC did not save the withdrawn Pokémon and its moves")
 	await click("Save")
 	check(state.load_game() and state.total_caught == 1 and state.potions == 1, "persistent party and items")
+	check(state.party[1].moves == learned_moves, "Save did not restore learned moves")
 	change_scene_to_file("res://overworld/overworld.tscn")
 	await scene_changed
 	check(current_scene.player_tile == Vector2i(3, 26), "resume at home")
@@ -187,11 +217,13 @@ func run() -> void:
 	await tap(KEY_ESCAPE)
 	check(not current_scene.terminal_open, "Close the lab PC")
 	if not failed:
+		if DisplayServer.get_name() != "headless":
+			await root.get_node("GameAudio").stop_for_exit()
 		print("JOURNEY PASS")
 		quit()
 
-func battle(wild: bool) -> void:
-	var shots := false
+func battle(catching: bool, screenshot := "") -> void:
+	var checked_moves := false
 	for tick in 3000:
 		await create_timer(0.04).timeout
 		if not current_scene:
@@ -207,17 +239,26 @@ func battle(wild: bool) -> void:
 					await click(member.text)
 					break
 		elif not current_scene.fight_button.disabled:
-			if wild:
-				await capture("wild")
+			if not checked_moves or not catching:
+				await click("FIGHT")
+				check(not current_scene.dynamax_check.is_visible_in_tree(), "Dynamax available before receiving the band")
+			if not checked_moves:
+				if catching:
+					var equipped: Array = []
+					for move: Button in current_scene.move_buttons:
+						if move.is_visible_in_tree():
+							equipped.append(move.text.get_slice("   PP", 0))
+					check(equipped == STARTING_MOVES, "The first battle did not show the two starter moves")
+					await click("Back")
+				if not screenshot.is_empty():
+					await capture(screenshot)
+				checked_moves = true
+			if catching:
 				await click("BAG")
 				await click("Poké Ball")
+			elif current_scene.move_buttons[2].visible and current_scene.move_buttons[2].text.begins_with("Ember"):
+				await click("Ember")
 			else:
-				await click("FIGHT")
-				if not shots:
-					await capture("trainer")
-					if current_scene.dynamax_check.visible:
-						await click("Dynamax")
-					shots = true
 				for move in current_scene.move_buttons:
 					if move.visible and not move.disabled:
 						await click(move.text)

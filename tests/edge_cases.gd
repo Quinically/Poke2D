@@ -19,6 +19,12 @@ func run() -> void:
 	if state.return_tile != Vector2i(3, 26) or state.party.size() != 2 or state.money != 2000 or state.potions != 1 or state.quest_stage != 3:
 		fail_test("New game process did not resume the completed journey")
 		return
+	if state.party[1].species != "Scorbunny" or state.party[1].moves.slice(0, 3) != ["Tackle", "Growl", "Ember"]:
+		fail_test("New game process did not resume with the learned starter moves")
+		return
+	if not state.set_lead(1):
+		fail_test("Could not lead with the withdrawn starter")
+		return
 
 	# A seventh capture must keep its shiny flag, and the next battle must start.
 	for i in 4:
@@ -34,11 +40,19 @@ func run() -> void:
 	if current_scene.bag_button.disabled or not current_scene.enemy_sprite.texture.resource_path.contains("front-shiny/ralts"):
 		fail_test("Missing shiny sprite or unavailable bag")
 		return
+	current_scene.fight_button.pressed.emit()
+	var ember: Button = current_scene.move_buttons[2]
+	if not ember.is_visible_in_tree() or ember.disabled or not ember.text.begins_with("Ember "):
+		fail_test("Learned Ember did not carry over to the next battle")
+		return
 	current_scene.bag_button.pressed.emit()
 	current_scene.bag_buttons[3].pressed.emit()
 	await scene_changed
 	if state.party.size() != 6 or state.storage.size() != 1 or not state.storage[0].shiny or state.ball_counts.master != 0:
 		fail_test("Seventh capture went to the wrong place")
+		return
+	if not state.load_game() or state.party.size() != 6 or state.storage.size() != 1 or not state.storage[0].shiny or state.ball_counts.master != 0:
+		fail_test("Seventh capture did not save the shiny Pokémon and consumed Master Ball")
 		return
 	# A guaranteed loss with the sole usable member in a non-leading slot.
 	for mon in state.party:
@@ -61,6 +75,9 @@ func run() -> void:
 	await scene_changed
 	if current_scene.player_tile != Vector2i(8, 13) or state.money != 2000 or not state.party.all(func(mon): return mon.hp_frac == 1.0):
 		fail_test("Defeat did not respawn with full HP and unchanged money")
+		return
+	if not state.load_game() or state.return_tile != Vector2i(8, 13) or state.money != 2000 or not state.party.all(func(mon): return mon.hp_frac == 1.0):
+		fail_test("Defeat did not save the respawn tile, healed party, and money")
 		return
 	print("EDGE CASES PASS")
 	quit()

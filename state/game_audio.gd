@@ -5,6 +5,8 @@ extends Node
 ## music in battles). F7 toggles music only, F8 mutes everything.
 ## Settings persist in user://audio.cfg. Silent in headless runs.
 
+signal settings_changed
+
 const CONFIG_PATH := "user://audio.cfg"
 const CONFIG_SECTION := "audio"
 const FIELD_TRACK_PATH := "res://assets/audio/field.ogg"
@@ -184,19 +186,31 @@ func _crossfade_to(stream: AudioStream) -> void:
 
 func _fade_out_music() -> void:
 	_kill_fade_tween()
-	var active := _music_players[_active_music] if not _music_players.is_empty() else null
-	if active == null or not active.playing:
-		return
-	_fade_tween = create_tween()
-	_fade_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	_fade_tween.tween_property(active, "volume_db", SILENCE_DB, FADE_SECONDS)
-	_fade_tween.tween_callback(active.stop)
+	# Toggling during a scene crossfade can leave both players running.
+	for player in _music_players:
+		if not player.playing:
+			continue
+		if _fade_tween == null:
+			_fade_tween = create_tween().set_parallel()
+			_fade_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		_fade_tween.tween_property(player, "volume_db", SILENCE_DB, FADE_SECONDS)
+		_fade_tween.tween_callback(player.stop).set_delay(FADE_SECONDS)
 
 
 func _kill_fade_tween() -> void:
 	if _fade_tween != null and _fade_tween.is_valid():
 		_fade_tween.kill()
 	_fade_tween = null
+
+
+func stop_for_exit() -> void:
+	_kill_fade_tween()
+	for player: AudioStreamPlayer in _music_players + _sfx_players:
+		player.stop()
+	# The mixer releases queued streams asynchronously, even with Dummy audio.
+	var deadline := Time.get_ticks_msec() + 150
+	while Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
 
 
 func _toggle_music() -> void:
@@ -226,6 +240,7 @@ func _save_settings() -> void:
 	cfg.set_value(CONFIG_SECTION, "music_enabled", music_enabled)
 	cfg.set_value(CONFIG_SECTION, "muted", muted)
 	cfg.save(CONFIG_PATH)
+	settings_changed.emit()
 
 
 func _build_toast() -> void:

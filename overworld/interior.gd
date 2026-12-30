@@ -205,16 +205,16 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not dialogue_actions.visible or not event.is_pressed() or event.is_echo():
 		return
 	var key := event as InputEventKey
+	var viewport := get_viewport()
 	match key.keycode:
 		KEY_ESCAPE:
+			viewport.set_input_as_handled()
 			_close_challenge()
 		KEY_E, KEY_Z:
-			var selected := get_viewport().gui_get_focus_owner() as Button
+			viewport.set_input_as_handled()
+			var selected := viewport.gui_get_focus_owner() as Button
 			if selected and selected.get_parent() == dialogue_actions:
 				selected.pressed.emit()
-		_:
-			return
-	get_viewport().set_input_as_handled()
 
 
 func _free_step(wish: Vector2, delta: float) -> void:
@@ -276,14 +276,26 @@ func _collides(pos: Vector2) -> bool:
 func _interact() -> void:
 	var target := player_tile + facing_dir
 	if target in [Vector2i(3, 2), Vector2i(4, 2), Vector2i(5, 2)]:
-		terminal_open = true
-		var panel := preload("res://overworld/party_panel.gd").new()
-		add_child(panel)
-		panel.tree_exited.connect(func() -> void: terminal_open = false)
+		_open_terminal()
 	elif target == FERN_TILE:
 		_talk_to_fern()
 	elif INTERACTABLES.has(target):
 		_show_dialogue(INTERACTABLES[target])
+
+
+func _open_terminal() -> void:
+	terminal_open = true
+	var party := GameState.party.duplicate(true)
+	var storage := GameState.storage.duplicate(true)
+	var potions := GameState.potions
+	var panel := preload("res://overworld/party_panel.gd").new()
+	add_child(panel)
+	panel.tree_exited.connect(func() -> void:
+		terminal_open = false
+		if party != GameState.party or storage != GameState.storage or potions != GameState.potions:
+			GameState.return_tile = LAB_DOORSTEP
+			GameState.autosave()
+	)
 
 
 func _gym_open() -> bool:

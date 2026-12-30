@@ -9,18 +9,71 @@ damage. All Showdown protocol lines are translated to the JSON events below.
 ## Sidecar HTTP API (implemented by main agent in `sidecar/server.mjs`)
 
 - `GET /health` → `{ok:true, format:'gen8customgame', battles:number}`
-- `POST /battles` body `{player:{name,team:[sets]}, enemy:{name,team:[sets]}, seed?:[n,n,n,n], wild?:bool, caughtSpeciesCount?:number, hasFirstBadge?:bool}`
-  → `{battleId, events:[]}`. A set: `{name?, species, ability?, item?, moves:[], evs?, nature?, level?, hp_frac?, shiny?}`.
+- `POST /battles` body `{player:{name,team:[sets]}, enemy:{name,team:[sets]}, seed?:[n,n,n,n], wild?:bool, caughtSpeciesCount?:number, hasFirstBadge?:bool, allowDynamax?:bool}`
+  → `{battleId, events:[...], done:bool}`. A set: `{name?, species, ability?, item?, moves:[], evs?, nature?, level?, hp_frac?, shiny?}`.
 - `GET /battles/:id/events?since=<seq>` → `{events:[{seq,type,...}], done:bool}`
 - `POST /battles/:id/choice` body `{choice: {type:'move',move:1,dynamax?:bool,mega?:bool,zmove?:bool,ultra?:bool,target?:number} | {type:'switch',index:2} | {type:'team',order:[2,1,3]} | {type:'catch',ball:'poke'|'great'|'ultra'|'master'} | {type:'run'} | {type:'default'} | {type:'pass'} | {raw:'move 2'}}`
   → `{ok:true}`
 - `GET /battles/:id/request` → last request JSON sent to p1 (or `{}` if none yet)
 
+Player and enemy teams must each contain 1–6 sets. Completed sessions expire
+after five minutes.
+
+### Dynamax gating
+
+Dynamax is opt-in **per battle** and off by default:
+
+- Unless the `POST /battles` body carries `allowDynamax: true` (strictly
+  `true`), the battle runs as `gen8customgame@@@Dynamax Clause`, the p1
+  request sent to the client has `canDynamax`/`maxMoves` stripped from every
+  active Pokémon, and any Dynamax choice (`{type:'move', dynamax:true}` or a
+  raw/gigantamax/max move string) is rejected with an `error` event
+  ("Dynamax is locked for this battle.") plus a repeated request, so the
+  client can choose again. The p2 AI obeys the same lock.
+- With `allowDynamax: true` both sides may Dynamax once per battle via the
+  normal `dynamax` move flag / `move N dynamax` choice.
+
+Client rule (`battle/battle.gd`): the game sends `allowDynamax:true` only for
+trainer battles where the player has the Dynamax Band (`dynamax_unlocked`)
+**and** (the battle is the gym battle — `pending_trainer.gym` — or the player
+already has the first badge). Wild battles never send it. The hidden
+`--test-battle` QA mode also sends it.
+
 ### Party identity
 
 The active team has one to six members. The server leaves fainted members out of the simulation. Switch choices refer to the current one-based simulator order. Each player request entry carries a zero-based `partyIndex` into the original saved party. Player faint events use the same index. Switch events include a `shiny` boolean. Win and tie events include `party_hp` as fractions in original party order, including zeroes for members who started fainted.
 
-A successful catch or escape is followed by one terminal result. A failed attempt spends the turn. The client debits a ball on `catch_begin`. The server reports invalid choices as error events and resends an actionable request when possible. Completed sessions expire after five minutes.
+Enriched requests/events: request `pokemon` entries also carry `partyIndex`
+and `types`; active move entries carry `type`, `category`, `power`,
+`accuracy` (null = always hits), `priority` and `desc`. Events of types
+`switch`, `drag`, `poke`, `detailschange` and `replace` carry `species` and,
+when Showdown knows it, `types`. Player `switch`/`drag` events also carry
+`shiny` (parsed from the details string).
+
+### Wild catch and run
+
+Only in `wild: true` battles, and only during the player's move request:
+
+- `{type:'catch', ball}` → `catch_begin {ball, species}`, then one
+  `catch_shake {index, breaks, critical}` per shake shown, then either
+  `caught {species, critical, ball, hp, maxhp}` followed by the terminal
+  `win` (the battle is force-ended for p1), or `catch_fail {shakes, species}`
+  and the turn is spent — the wild Pokémon moves. The client debits one ball
+  on `catch_begin`. A critical catch shows one shake; a regular catch three;
+  a failed catch shakes 0–3 times before breaking out.
+- `{type:'run'}` → `fled` then the terminal `win` for p2 on success, or
+  `flee_fail {attempts}` with the turn spent on failure; repeated attempts
+  get easier.
+- Catch/flee attempts outside the move request are rejected with an `error`
+  event ("catch not available right now" / "cannot run right now") and a
+  repeated request. Catch odds use the Gen 8 formula (ball modifier, HP,
+  status, level/critical-capture modifiers from `caughtSpeciesCount`); while
+  the player has no first badge, a foe above the player's level has its
+  catch value scaled by 410/4096, making it much harder to catch.
+
+A successful catch or escape is followed by one terminal result. The server
+reports invalid choices as error events and resends an actionable request
+when possible.
 
 ## Event shapes (implemented by Ember subagent in `sidecar/protocol.mjs`)
 
@@ -41,7 +94,7 @@ A successful catch or escape is followed by one terminal result. A failed attemp
 - `|-ability|p1a: Nick|Blaze|[from]...` → `{type:'ability', target, pokemon, ability, from?}`
 - `|-formechange|p1a: Nick|Species-Dynamax` → `{type:'formechange', target, pokemon, forme}`; `|-mega|p1a: Nick|Details...` → `{type:'mega', target, pokemon, details}`; `|-start|p1a: Nick|Dynamax|` → `{type:'dynamax', target, pokemon}` and `|-end|...|Dynamax|` → `{type:'dynamaxend',...}` (observed live protocol; a raw `|-dynamax|` line also maps to `dynamax`)
 - `|switch|p1a: Nick|Species, L50|123/200` → `{type:'switch', side:'p1', pokemon:'Nick', species:'Species', level:50, hp, maxhp, status:null|'brn'..., details}` level may be null; `|drag|...` → type `'drag'` same shape
-- `|faint|p2a: Foe` → `{type:'faint', target, pokemon}`
+- `|faint|p2a: Foe` → `{type:'faint', target, pokemon}` (player faints also carry `partyIndex`, added by the server)
 - `|win|Ash` → `{type:'win', winner:'Ash'}`; `|tie` → `{type:'tie'}`
 - `|cant|p1a: Nick|par` → `{type:'cant', target, pokemon, reason:'par'}`
 - `|-fail|p1a: Nick` → `{type:'fail', target, pokemon}`; `|-miss|p1a: Nick|p2a: Foe` → `{type:'miss', pokemon:'Nick', target:'p2a: Foe'}`
@@ -53,6 +106,10 @@ A successful catch or escape is followed by one terminal result. A failed attemp
 - `|-activate|p1a: Nick|move: Protect|[of] p1a: Nick` → `{type:'activate', target, pokemon, effect, of?}`
 - `|-prepare|p1a: Nick|Solar Beam|p2a: Foe` → `{type:'prepare', pokemon:'Nick', move:'Solar Beam', target?}`
 - `|-clearstatus|p1a: Nick` → `{type:'clearstatus', target, pokemon}`
+- Server-side only (not from `parseLine`): `{type:'request', request}` for each
+  actionable p1 request, `{type:'error', message}` for Showdown/rejected
+  choices, and the wild-battle `catch_begin`, `catch_shake`, `caught`,
+  `catch_fail`, `fled`, `flee_fail` events described above.
 - Anything else non-empty → `{type:'raw', tag:'<first field>', parts:[...rest], line}` — never drop a line silently (`parseLine` returns null only for empty/whitespace lines).
 - Helper exports: `parsePokemonRef('p1a: Nick') -> {side:'p1', slot:'a', name:'Nick'} | null`, `parseHP('123/200') -> {hp:123,maxhp:200}`, `parseCondition('123/200 brn') -> {hp,maxhp,status}`, `parseDetails('Species, L50, M') -> {species, level, gender}`.
 
@@ -67,13 +124,36 @@ and cry, and write:
 - Binaries under `assets/sprites/{front,back,front-shiny,back-shiny}/<slug>.png` (fall back to official-artwork when a sprite field is null; skip a file only if every source is null) and `assets/cries/<slug>.ogg` (from `cries.latest`, skip if null).
 - Idempotent: skip downloads for files that already exist; print a summary line per species. Support `--force`.
 
-Species slugs (23): grookey, thwackey, rillaboom, scorbunny, raboot, cinderace,
+Species slugs (27): grookey, thwackey, rillaboom, scorbunny, raboot, cinderace,
 sobble, drizzile, inteleon, rookidee, corvisquire, corviknight, obstagoon,
 wooloo, dubwool, yamper, boltund, chewtle, drednaw, pelipper, wingull,
-mareanie, toxapex.
+mareanie, toxapex, arcanine, venusaur, ferrothorn, garchomp.
 
 Game code must never call pokeapi.co at runtime — only this script does, once.
 
 ## Default teams (main agent owns; keep in sync with roster)
 
-Player: Scorbunny / Grookey / Sobble (level 50). Enemy: Rookidee / Yamper / Chewtle (level 50).
+Used by the sidecar only when a `POST /battles` body omits a team
+(`sidecar/teams.mjs`). Player: Scorbunny / Grookey / Sobble (level 50).
+Enemy: Rookidee / Yamper / Chewtle (level 50).
+
+## Game state, saving and audio (client-side contract)
+
+`state/game_state.gd` (autoload `GameState`) persists save version 2 to
+`user://save.json` (previous good save kept as `save.json.bak`): party,
+storage, potions, money, quest stage/baseline, caught counts, ball counts,
+`has_first_badge`, `battles_completed`, `harvests`, `dynamax_unlocked`,
+`defeated_trainers`, return tile. Loaded values are validated and clamped.
+
+- `autosave()` writes only outside battles/test runs and is called at
+  battle settle, starter choice, quest completion/ball refill, shop
+  purchase, berry harvest, rest at home, Party & PC/terminal close with
+  changes, and the Dynamax Band gift. Manual **Esc → Save** (`save_game()`)
+  is always available in the field.
+- `battles_completed` increments once per settled battle that was not fled;
+  berry bushes regrow after 3 such battles and each harvest pays ₽150.
+- `state/game_audio.gd` (autoload `GameAudio`) plays pooled effects via
+  `play_effect(cue)` (`res://assets/audio/<cue>.wav`, silently skipped if
+  missing) and crossfades field music (overworld/lab) with battle music.
+  F7 toggles music only, F8 mutes all audio; both persist in
+  `user://audio.cfg`.

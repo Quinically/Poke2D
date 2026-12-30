@@ -19,6 +19,7 @@ func _run() -> void:
 		return
 	var state := root.get_node("GameState")
 	state.add_starter("Sobble")
+	state.add_starter("Scorbunny")
 	state.quest_stage = 2
 	state.defeated_trainers = ["lia_route1"]
 	change_scene_to_file(LAB_SCENE)
@@ -54,14 +55,28 @@ func _run() -> void:
 	await _tap(KEY_RIGHT)
 	await _tap(KEY_E)
 	_check(not lab.dialogue_open and state.pending_trainer.is_empty(), "The keyboard can decline the challenge")
-
-	var rematch := OS.get_cmdline_user_args().has("--rematch")
-	if rematch:
-		state.has_first_badge = true
+	await _walk(KEY_LEFT, Vector2i(3, 5))
+	await _walk(KEY_UP, Vector2i(3, 3))
 	await _tap(KEY_E)
-	var offer: String = lab.dialogue_label.text
-	_check(lab.dialogue_actions.visible and (offer.contains("rematch") if rematch else offer.contains("₽900")),
-		"Fern offers the appropriate challenge after returning")
+	var deposit := _visible_button("Deposit")
+	if not _check(lab.terminal_open and deposit != null, "The visible lab terminal opens the PC"):
+		return
+	state.return_tile = Vector2i(3, 3)
+	deposit.pressed.emit()
+	await _tap(KEY_ESCAPE)
+	_check(not lab.terminal_open and state.party.size() == 1 and state.storage.size() == 1,
+		"The PC moves a party member into storage and closes")
+	state.storage.clear()
+	_check(state.load_game() and state.storage.size() == 1 and state.storage[0].species == "Sobble"
+		and state.return_tile == Vector2i(8, 8), "PC changes persist and load at the outdoor lab doorstep")
+	await _walk(KEY_RIGHT, Vector2i(9, 3))
+	await _tap(KEY_DOWN)
+
+	await _tap(KEY_E)
+	_check(lab.dialogue_actions.visible and lab.dialogue_label.text.contains("₽900"),
+		"Fern offers the first challenge again")
+	for button: Button in lab.dialogue_actions.get_children():
+		_check(root.get_visible_rect().encloses(button.get_global_rect()), "Button is within the viewport: " + button.text)
 	if _failed:
 		return
 
@@ -71,7 +86,7 @@ func _run() -> void:
 	if not _check(pending.get("id") == "aurea_gym" and pending.get("name") == "Leader Fern" and pending.get("gym") == true,
 			"Accepting the challenge queues a gym trainer"):
 		return
-	_check(pending.get("reward") == (300 if rematch else 900), "The battle has the correct prize")
+	_check(pending.get("reward") == 900, "The first challenge has the correct prize")
 	var team: Array = pending.get("team", [])
 	if not _check(team.size() == 2, "Fern fields two Pokémon"):
 		return
@@ -83,8 +98,15 @@ func _run() -> void:
 	await scene_changed
 	_check(current_scene.scene_file_path == BATTLE_SCENE, "The battle scene opens")
 	if not _failed:
-		print("GYM PASS (%s)" % ("rematch" if rematch else "first challenge"))
+		print("GYM PASS")
 		quit()
+
+
+func _visible_button(caption: String) -> Button:
+	for button: Button in current_scene.find_children("*", "Button", true, false):
+		if button.text == caption and button.is_visible_in_tree() and not button.disabled:
+			return button
+	return null
 
 
 func _check(ok: bool, message: String) -> bool:
