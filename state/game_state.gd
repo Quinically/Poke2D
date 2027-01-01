@@ -30,7 +30,7 @@ const MAX_JSON_INTEGER := 9_007_199_254_740_991
 
 # Published base-XP yields and growth rates for the current roster
 # (standard Pokedex values). "evo": [species, level] for level-up
-# evolutions reachable in-game; stone evolutions (Ludicolo/Nuzleaf+) stop.
+# evolutions reachable in-game. "stones": {item: species} for evolution items.
 const SPECIES_DATA := {
 	"Wingull": {"base_xp": 54, "growth": "medium-fast", "evo": ["Pelipper", 25]},
 	"Pelipper": {"base_xp": 154, "growth": "medium-fast"},
@@ -53,14 +53,17 @@ const SPECIES_DATA := {
 	"Silcoon": {"base_xp": 72, "growth": "medium-fast", "evo": ["Beautifly", 10]},
 	"Beautifly": {"base_xp": 178, "growth": "medium-fast"},
 	"Lotad": {"base_xp": 44, "growth": "medium-slow", "evo": ["Lombre", 14]},
-	"Lombre": {"base_xp": 119, "growth": "medium-slow"},
+	"Lombre": {"base_xp": 119, "growth": "medium-slow", "stones": {"water_stone": "Ludicolo"}},
+	"Ludicolo": {"base_xp": 240, "growth": "medium-slow"},
 	"Zigzagoon": {"base_xp": 56, "growth": "medium-fast", "evo": ["Linoone", 20]},
 	"Linoone": {"base_xp": 147, "growth": "medium-fast"},
 	"Ralts": {"base_xp": 40, "growth": "slow", "evo": ["Kirlia", 20]},
-	"Kirlia": {"base_xp": 97, "growth": "slow", "evo": ["Gardevoir", 30]},
+	"Kirlia": {"base_xp": 97, "growth": "slow", "evo": ["Gardevoir", 30], "stones": {"dawn_stone": "Gallade"}},
 	"Gardevoir": {"base_xp": 233, "growth": "slow"},
+	"Gallade": {"base_xp": 233, "growth": "slow"},
 	"Seedot": {"base_xp": 44, "growth": "medium-slow", "evo": ["Nuzleaf", 14]},
-	"Nuzleaf": {"base_xp": 119, "growth": "medium-slow"},
+	"Nuzleaf": {"base_xp": 119, "growth": "medium-slow", "stones": {"leaf_stone": "Shiftry"}},
+	"Shiftry": {"base_xp": 240, "growth": "medium-slow"},
 	"Rookidee": {"base_xp": 49, "growth": "medium-slow", "evo": ["Corvisquire", 18]},
 	"Corvisquire": {"base_xp": 128, "growth": "medium-slow", "evo": ["Corviknight", 38]},
 	"Corviknight": {"base_xp": 248, "growth": "medium-slow"},
@@ -77,6 +80,7 @@ var potions := 0
 var super_potions := 0
 var revives := 0
 var berries := 0
+var stones: Dictionary = {}  # evolution stones, item id -> count
 var progression: Dictionary:
 	get:
 		if not _progression_loaded:
@@ -100,6 +104,12 @@ var has_first_badge := false
 var battles_completed := 0
 var harvests: Dictionary = {}
 var dynamax_unlocked := false
+
+# Summit Cup. The run is never saved. While a cup battle is on, `party` holds the
+# rentals and the campaign team waits here, so a save always writes the real one.
+var cup: Dictionary = {}
+var _campaign_party: Array = []
+var _rentals_active := false
 
 # Intro quest: 0 = meet the Professor, 1 = (in starter choice), 2 = catch one
 # for the Professor, 3 = done.
@@ -198,6 +208,47 @@ func check_evolutions() -> Array:
 			mon["ability"] = _evolved_ability(from, sp, String(mon.get("ability", "")))
 			notices.append("%s evolved into %s!" % [from, sp])
 	return notices
+
+
+func stone_evolution(item_id: String, index: int) -> String:
+	if index < 0 or index >= party.size() or item_count(item_id) <= 0:
+		return ""
+	return String(SPECIES_DATA.get(party[index].get("species", ""), {}).get("stones", {}).get(item_id, ""))
+
+
+## Returns the messages to show, or an empty array when the stone has no effect.
+func use_stone(item_id: String, index: int) -> Array[String]:
+	var notices: Array[String] = []
+	var evolved := stone_evolution(item_id, index)
+	if evolved.is_empty() or not consume_item(item_id):
+		return notices
+	var mon: Dictionary = party[index]
+	var from := String(mon["species"])
+	mon["species"] = evolved
+	mon["ability"] = _evolved_ability(from, evolved, String(mon.get("ability", "")))
+	record_journal_species(evolved)
+	notices.append("%s evolved into %s!" % [from, evolved])
+	for move: String in MoveTutor.learn_on_level(mon, progression, int(mon["level"]), from):
+		notices.append("%s learned %s!" % [evolved, move])
+	return notices
+
+
+func campaign_party() -> Array:
+	return _campaign_party if _rentals_active else party
+
+
+func begin_rentals(team: Array) -> void:
+	if not _rentals_active:
+		_campaign_party = party
+		_rentals_active = true
+	party = team
+
+
+func end_rentals() -> void:
+	if _rentals_active:
+		party = _campaign_party
+		_campaign_party = []
+		_rentals_active = false
 
 
 func add_starter(species: String) -> void:
@@ -371,12 +422,13 @@ func load_game() -> bool:
 func _save_data() -> Dictionary:
 	var data := {
 		"version": SAVE_VERSION,
-		"party": party,
+		"party": campaign_party(),
 		"storage": storage,
 		"potions": potions,
 		"super_potions": super_potions,
 		"revives": revives,
 		"berries": berries,
+		"stones": stones,
 		"money": money,
 		"quest_stage": quest_stage,
 		"quest_baseline_caught": quest_baseline_caught,
@@ -434,6 +486,9 @@ func _qa_script_path() -> String:
 func _apply_save(data: Dictionary) -> void:
 	pending_wild = {}
 	pending_trainer = {}
+	cup = {}
+	_campaign_party = []
+	_rentals_active = false
 	party = data["party"]
 	storage = _validated_members(data.get("storage"), _saved_int(data.get("version"), 1))
 	if party.size() > MAX_PARTY_SIZE:
@@ -444,6 +499,11 @@ func _apply_save(data: Dictionary) -> void:
 	super_potions = _saved_int(data.get("super_potions"), 0)
 	revives = _saved_int(data.get("revives"), 0)
 	berries = _saved_int(data.get("berries"), 0)
+	stones = {}
+	var saved_stones: Variant = data.get("stones")
+	if saved_stones is Dictionary:
+		for item_id: String in ItemCatalog.STONES:
+			stones[item_id] = _saved_int(saved_stones.get(item_id), 0)
 	quest_stage = _saved_int(data.get("quest_stage"), 0, 0, 3)
 	quest_baseline_caught = _saved_int(data.get("quest_baseline_caught"), 0)
 	total_caught = _saved_int(data.get("total_caught"), 0)
@@ -508,7 +568,7 @@ func record_journal_species(species: String) -> bool:
 func sync_journal_species() -> void:
 	for species: String in caught_species:
 		record_journal_species(species)
-	for mon: Dictionary in party + storage:
+	for mon: Dictionary in campaign_party() + storage:
 		record_journal_species(String(mon.get("species", "")))
 
 
@@ -542,6 +602,8 @@ func _journal_ancestors(species: String) -> Array:
 		var evo: Variant = SPECIES_DATA[base].get("evo")
 		if evo is Array and evo.size() == 2:
 			parent_by_child[String(evo[0])] = base
+		for evolved: String in SPECIES_DATA[base].get("stones", {}).values():
+			parent_by_child[evolved] = base
 	var chain: Array = []
 	var current := species
 	var guard := 0
@@ -605,6 +667,8 @@ func item_count(item_id: String) -> int:
 			return revives
 		"berry":
 			return berries
+		"water_stone", "leaf_stone", "dawn_stone":
+			return int(stones.get(item_id, 0))
 	return int(ball_counts.get(item_id, 0)) if ItemCatalog.BALLS.has(item_id) else 0
 
 
@@ -682,6 +746,8 @@ func _set_item_count(item_id: String, count: int) -> void:
 			revives = count
 		"berry":
 			berries = count
+		"water_stone", "leaf_stone", "dawn_stone":
+			stones[item_id] = count
 		_:
 			ball_counts[item_id] = count
 

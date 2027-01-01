@@ -142,6 +142,21 @@ func _test_progression() -> void:
 	state.party[0].level = 20
 	state.check_evolutions()
 	_expect(state.party[0].species == "Kirlia", "Ralts evolves at level 20")
+	_expect(state.use_stone("dawn_stone", 0).is_empty(), "A stone you don't have does nothing")
+	_expect(not state.buy_item("dawn_stone"), "The Dawn Stone is not for sale")
+	state.add_item("water_stone")
+	state.add_item("dawn_stone")
+	state.party[0].ability = "Trace"
+	_expect(state.use_stone("water_stone", 0).is_empty() and state.item_count("water_stone") == 1, "A stone with no effect is kept")
+	_expect(state.use_stone("dawn_stone", 0).size() >= 1 and state.party[0].species == "Gallade"
+		and state.item_count("dawn_stone") == 0, "A Dawn Stone evolves Kirlia and is spent")
+	_expect(state.party[0].ability in ["Steadfast", "Justified"], "The evolved Pokémon gets one of its own abilities")
+	_expect("Slash" in state.party[0].moves, "Stone evolution teaches the evolution move")
+	_expect(state.has_journal_species("Ralts"), "The Journal traces a stone evolution to its first stage")
+	state.party[0].level = 40
+	state.check_evolutions()
+	_expect(state.party[0].species == "Gallade", "Gallade stays Gallade")
+	_expect(int(state._save_data()["stones"]["water_stone"]) == 1, "Stones are saved")
 	var legacy := {"species":"Seedot", "level":10, "xp":1165, "moves":["Tackle"]}
 	var migrated: Dictionary = state._validated_members([legacy], 2)[0]
 	_expect(migrated.level == 10 and migrated.xp >= state.xp_for_level("medium-slow", 10)

@@ -36,12 +36,19 @@
 - [x] Package a standalone Windows 11 x64 ZIP with a launcher and test it under Wine.
 - [x] Package and verify Linux x64 with offline startup, battles, single-instance handling and shutdown.
 
+## January 2027 update
+
+- [x] Put your Pokémon bottom left and the opponent top right in battle, as in the official games.
+- [x] Redraw tall grass as separate tufts that still cover the legs.
+- [x] Let a sighting be watched or approached, and turn every third report into a rare gathering.
+- [x] Add Water, Leaf and Dawn Stones with Ludicolo, Shiftry and Gallade.
+- [x] Add the Summit Cup, a three-battle rental challenge after the Tide Badge.
+- [x] Add the missing cries for eleven species.
+
 ## Ideas to playtest next
 
-- [ ] Offer a choice between observing a sighting and approaching the featured species.
 - [ ] Add a lab puzzle that changes a path in the marsh.
-- [ ] Try a three-match rental challenge after the Tide Badge.
-- [ ] Let survey progress trigger a limited run of rare encounters.
-- [ ] Evaluate stone and alternate evolution paths for the existing roster.
+- [ ] Add a story twist and a few easter eggs.
+- [ ] Track gender, then add Wurmple's second branch and other alternate evolutions.
 
 See [progression research](docs/PROGRESSION.md) for the reasoning and playtest goals.

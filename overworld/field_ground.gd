@@ -62,7 +62,7 @@ func build(tiles: Array, columns: int, textures: Dictionary, grass: FieldGrass,
 					elif ch == "s":
 						ground.blend_rect(images["sand"], tile_rect, offset)
 					elif ch == "g":
-						grass.bake(ground, offset, Vector2i(x, y), tallgrass_mask.call(x, y), hash_value)
+						grass.bake(ground, offset, Vector2i(x, y), tallgrass_mask)
 			var origin := Vector2(cx, cy) * TILE
 			_add_chunk(ground, origin, -2)
 			if water:

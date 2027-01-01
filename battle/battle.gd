@@ -23,8 +23,8 @@ const TYPE_COLORS := {
 }
 const VIEW_W := 1280.0
 const VIEW_H := 720.0
-const BALL_REST := Vector2(258, 266)
-const BALL_IMPACT := Vector2(258, 218)
+const BALL_REST := Vector2(958, 266)
+const BALL_IMPACT := Vector2(958, 218)
 const CAPTURE_AMBER := Color("ffe69d")
 const CAPTURE_MINT := Color("9ff5c9")
 const CAPTURE_CORAL := Color("ff9676")
@@ -48,6 +48,7 @@ var exp_bar: ProgressBar
 const Tutor := preload("res://state/move_tutor.gd")
 const PartyPanel := preload("res://overworld/party_panel.gd")
 const MenuNav := preload("res://state/menu_navigation.gd")
+const SummitCup := preload("res://overworld/summit_cup.gd")
 const BadgeCeremony := preload("res://battle/badge_ceremony.gd")
 
 # --- Battle presentation state ---
@@ -114,6 +115,7 @@ var _capture_fx_stars := false
 var battle_bg: TextureRect
 var wild_mode := false
 var trainer_mode := false
+var cup_mode := false  # rentals: no items, XP, money or Dynamax
 var enemy_name := "Rival"
 var allow_dynamax := false
 var _battle_settled := false
@@ -133,8 +135,8 @@ var rain_particles: CPUParticles2D
 var snow_particles: CPUParticles2D
 var cry_player: AudioStreamPlayer
 var badge_ceremony  # live BadgeCeremony overlay while a gym ceremony is up
-var enemy_base_pos := Vector2(120, 90)
-var player_base_pos := Vector2(770, 120)
+var enemy_base_pos := Vector2(820, 90)  # far platform, upper right
+var player_base_pos := Vector2(130, 120)  # near platform, lower left
 var test_battle := false  # --test-battle: hidden QA teams (burn/weather/Dynamax)
 var autoplay_dynamaxed := false
 var autoplay_burn_attempts := 0
@@ -189,14 +191,14 @@ func _draw() -> void:
 	# Battle platforms (Emerald-style): blue underside, pale rim, light
 	# surface, feet contact shadow. Height ~18% of width, feet sit at
 	# ~71-75% of each 96px sprite frame, not the texture bottom.
-	_draw_ellipse(Vector2(290, 330), 214, 36, Color(0.42, 0.62, 0.84))
-	_draw_ellipse(Vector2(290, 322), 214, 36, Color(0.76, 0.89, 0.96))
-	_draw_ellipse(Vector2(290, 320), 202, 32, Color(0.88, 0.95, 0.99))
-	_draw_ellipse(Vector2(290, 324), 64, 9, Color(0, 0, 0, 0.15))
-	_draw_ellipse(Vector2(960, 402), 242, 42, Color(0.42, 0.62, 0.84))
-	_draw_ellipse(Vector2(960, 394), 242, 42, Color(0.76, 0.89, 0.96))
-	_draw_ellipse(Vector2(960, 392), 228, 38, Color(0.88, 0.95, 0.99))
-	_draw_ellipse(Vector2(960, 396), 74, 11, Color(0, 0, 0, 0.15))
+	_draw_ellipse(Vector2(990, 330), 214, 36, Color(0.42, 0.62, 0.84))
+	_draw_ellipse(Vector2(990, 322), 214, 36, Color(0.76, 0.89, 0.96))
+	_draw_ellipse(Vector2(990, 320), 202, 32, Color(0.88, 0.95, 0.99))
+	_draw_ellipse(Vector2(990, 324), 64, 9, Color(0, 0, 0, 0.15))
+	_draw_ellipse(Vector2(320, 402), 242, 42, Color(0.42, 0.62, 0.84))
+	_draw_ellipse(Vector2(320, 394), 242, 42, Color(0.76, 0.89, 0.96))
+	_draw_ellipse(Vector2(320, 392), 228, 38, Color(0.88, 0.95, 0.99))
+	_draw_ellipse(Vector2(320, 396), 74, 11, Color(0, 0, 0, 0.15))
 
 
 func _draw_ellipse(center: Vector2, rx: float, ry: float, col: Color) -> void:
@@ -365,6 +367,7 @@ func _build_scene() -> void:
 	battle_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	battle_bg.stretch_mode = TextureRect.STRETCH_SCALE
 	battle_bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	battle_bg.flip_h = true  # the art was drawn with the near platform on the right
 	var bg_path := "res://assets/battle/terrain_grass_bg.png"
 	if ResourceLoader.exists(bg_path):
 		battle_bg.texture = load(bg_path)
@@ -808,6 +811,11 @@ func _interrupt(reason: String) -> void:
 
 
 func _cancel_battle() -> void:
+	if cup_mode:
+		SummitCup.abandon()
+		GameState.pending_trainer = {}
+		get_tree().change_scene_to_file("res://overworld/overworld.tscn")
+		return
 	for item in used_medicine:
 		GameState.add_item(item)
 	used_medicine.clear()
@@ -873,7 +881,8 @@ func _start_battle() -> void:
 	wild_mode = not wild_set.is_empty() and not test_battle
 	var trainer_data: Dictionary = GameState.pending_trainer
 	trainer_mode = not trainer_data.is_empty() and not wild_mode and not test_battle
-	allow_dynamax = test_battle or (trainer_mode and GameState.dynamax_unlocked
+	cup_mode = trainer_mode and bool(trainer_data.get("cup", false))
+	allow_dynamax = test_battle or (trainer_mode and not cup_mode and GameState.dynamax_unlocked
 		and (bool(trainer_data.get("gym", false)) or GameState.has_first_badge))
 	if trainer_mode:
 		enemy_name = String(trainer_data.get("name", "Rival"))
@@ -900,7 +909,7 @@ func _start_battle() -> void:
 	}
 	var stock := {}
 	for item: String in MEDICINES:
-		stock[item] = GameState.item_count(item)
+		stock[item] = 0 if cup_mode else GameState.item_count(item)
 	battle_setup["medicine"] = stock
 	if allow_dynamax:
 		battle_setup["allowDynamax"] = true
@@ -1248,6 +1257,11 @@ func _end_battle(ev: Dictionary) -> void:
 	if not (wild_mode or trainer_mode):
 		await _present_battle_results(outcome, lines)
 		return
+	if cup_mode:
+		await _present_battle_results(outcome, lines)
+		SummitCup.finish_match(won)
+		get_tree().change_scene_to_file("res://overworld/overworld.tscn")
+		return
 	if GameState.respawn_if_party_fainted():
 		var place := "Willowmere Waystation" if GameState.last_healing_location == GameState.HEALING_WAYSTATION else "home in Aurea Town"
 		lines.append("Back at %s, your team fully recovered." % place)
@@ -1390,7 +1404,7 @@ func _present_catch_begin(ev: Dictionary) -> void:
 	ball_sprite.visible = true
 	ball_sprite.modulate = Color.WHITE
 	ball_sprite.scale = Vector2.ONE
-	var hand := Vector2(895, 366)
+	var hand := Vector2(321, 366)
 	ball_sprite.position = hand
 	GameAudio.play_effect("throw")
 	_set_dialogue("You used the %s!" % _ball_display_name(ball))
@@ -1681,7 +1695,7 @@ func _faint_animation(side: String) -> void:
 	tween.tween_property(tex, "position:y", tex.position.y + 52.0, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tween.tween_property(tex, "modulate:a", 0.0, 0.32)
 	await tween.finished
-	tex.position.y -= 60.0
+	tex.position.y -= 52.0
 
 
 func _scale_sprite(side: String, amount: float) -> void:
@@ -1819,7 +1833,7 @@ func _track_participant(slot: int) -> void:
 
 
 func _award_xp_for(species: String, level: int) -> void:
-	if species == "" or GameState.party.is_empty():
+	if species == "" or GameState.party.is_empty() or cup_mode:
 		return
 	var previous := GameState.party.duplicate(true)
 	var notices := GameState.award_xp(species, level, participants, fainted_slots)
@@ -2101,6 +2115,8 @@ func _ball_display_name(ball: String) -> String:
 
 
 func _has_battle_items() -> bool:
+	if cup_mode:
+		return false
 	for item: String in MEDICINES:
 		if GameState.item_count(item) > 0:
 			return true

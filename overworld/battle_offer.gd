@@ -11,9 +11,14 @@ var panel := PanelContainer.new()
 var accept := Button.new()
 var decline := Button.new()
 var closed := false
+var cancelled := false  # Escape on a prompt where both buttons do something
+var cancellable := false
 
 
-func present(field: Node, data: Dictionary, wild: bool) -> void:
+## `options` can override heading, title, question, accept and decline. With
+## `cancellable`, Escape leaves without choosing either button.
+func present(field: Node, data: Dictionary, wild: bool, options := {}) -> void:
+	cancellable = bool(options.get("cancellable", false))
 	layer = 12
 	var dim := ColorRect.new()
 	dim.color = Color(0.03, 0.09, 0.11, 0.32)
@@ -39,11 +44,14 @@ func present(field: Node, data: Dictionary, wild: bool) -> void:
 	var title := String(data.name)
 	if wild:
 		title = "%s%s    Lv. %d" % ["★ " if data.shiny else "", data.species, data.level]
-	else:
+	elif data.has("reward"):
 		heading += "    /    ₽%d" % int(data.reward)
+	heading = String(options.get("heading", heading))
+	title = String(options.get("title", title))
 	info.add_child(_label(heading, 16, Color("187363")))
 	info.add_child(_label(title, 28, INK))
-	info.add_child(_label("Approach or let it pass?" if wild else "Ready for a battle?", 19, INK))
+	var question := "Approach or let it pass?" if wild else "Ready for a battle?"
+	info.add_child(_label(String(options.get("question", question)), 19, INK))
 	for mon: Dictionary in team:
 		var col := VBoxContainer.new()
 		col.add_theme_constant_override("separation", 0)
@@ -63,7 +71,7 @@ func present(field: Node, data: Dictionary, wild: bool) -> void:
 	actions.add_theme_constant_override("separation", 12)
 	stack.add_child(actions)
 	for choice: Button in [accept, decline]:
-		choice.text = "Battle" if choice == accept else ("Let it pass" if wild else "Not now")
+		choice.text = String(options.get("accept", "Battle")) if choice == accept else String(options.get("decline", "Let it pass" if wild else "Not now"))
 		choice.custom_minimum_size.y = 50
 		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		choice.add_theme_font_size_override("font_size", 21)
@@ -105,7 +113,12 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		(decline if event.keycode in [KEY_RIGHT, KEY_DOWN] else accept).grab_focus()
 		return
-	Nav.handle_key(event, panel, _finish.bind(false))
+	Nav.handle_key(event, panel, _cancel)
+
+
+func _cancel() -> void:
+	cancelled = cancellable
+	_finish(false)
 
 
 func _finish(accepted: bool) -> void:

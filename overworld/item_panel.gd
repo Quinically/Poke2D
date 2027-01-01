@@ -18,6 +18,7 @@ const AMBER := Color("ffd879")
 
 var _view := View.BUY
 var _target_item := ""
+var _rows_compact := false
 var _title: Label
 var _wallet: Label
 var _body: VBoxContainer
@@ -149,6 +150,9 @@ func _refresh(preferred_id := "", message := "") -> void:
 		_show_targets()
 		return
 	var items: Array[String] = Catalog.SHOP_ITEMS if _view == View.BUY else Catalog.INVENTORY_ITEMS
+	# Long lists use shorter rows so the panel always fits the window.
+	_rows_compact = items.filter(func(id: String) -> bool:
+		return _view == View.BUY or GameState.item_count(id) > 0).size() > 7
 	var first_available: Button
 	var preferred: Button
 	var first_id := ""
@@ -191,7 +195,7 @@ func _add_item_row(item_id: String, count: int) -> Button:
 	var row := _button(_rows, Catalog.title(item_id), _activate_item.bind(item_id))
 	row.name = item_id
 	row.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	row.custom_minimum_size.y = 44
+	row.custom_minimum_size.y = 35 if _rows_compact else 44
 	row.icon = Catalog.icon(item_id)
 	row.expand_icon = true
 	row.add_theme_constant_override("icon_max_width", 30)
@@ -215,12 +219,14 @@ func _show_item(item_id: String) -> void:
 		View.BUY, View.SELL:
 			note = "In bag: ×%d" % GameState.item_count(item_id)
 		View.BAG:
-			if Catalog.is_medicine(item_id):
+			if Catalog.is_stone(item_id):
+				note = "Select to choose who evolves."
+			elif Catalog.is_medicine(item_id):
 				note = "Select to choose a party member."
 			elif Catalog.BALLS.has(item_id):
 				note = "Use from the Bag in a wild battle."
 		View.TARGET:
-			note = "Choose a party member to treat."
+			note = "Choose who evolves. This is permanent." if Catalog.is_stone(item_id) else "Choose a party member to treat."
 	_detail_text.text = Catalog.description(item_id)
 	if not note.is_empty():
 		_detail_text.text += "\n\n" + note
@@ -237,7 +243,7 @@ func _activate_item(item_id: String) -> void:
 				changed.emit("shop sale")
 				_refresh(item_id, "Sold %s for ₽%d." % [Catalog.title(item_id), Catalog.sale_price(item_id)])
 		View.BAG:
-			if Catalog.is_medicine(item_id):
+			if Catalog.is_medicine(item_id) or Catalog.is_stone(item_id):
 				_target_item = item_id
 				_switch_view(View.TARGET)
 			else:
@@ -249,10 +255,16 @@ func _show_targets() -> void:
 	var first_available: Button
 	for index: int in GameState.party.size():
 		var mon: Dictionary = GameState.party[index]
-		var button := _button(_rows, "%s  ·  %d%% HP" % [mon.species, roundi(float(mon.hp_frac) * 100)], _use_item.bind(index))
+		var detail := "%d%% HP" % roundi(float(mon.hp_frac) * 100)
+		var usable := GameState.can_use_medicine(_target_item, index)
+		if Catalog.is_stone(_target_item):
+			var evolved := GameState.stone_evolution(_target_item, index)
+			usable = not evolved.is_empty()
+			detail = "Lv. %d  →  %s" % [mon.level, evolved] if usable else "No effect"
+		var button := _button(_rows, "%s  ·  %s" % [mon.species, detail], _use_item.bind(index))
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.custom_minimum_size.y = 44
-		button.disabled = not GameState.can_use_medicine(_target_item, index)
+		button.disabled = not usable
 		if first_available == null and not button.disabled:
 			first_available = button
 	if first_available == null:
@@ -261,6 +273,15 @@ func _show_targets() -> void:
 
 
 func _use_item(index: int) -> void:
+	if Catalog.is_stone(_target_item):
+		var notices := GameState.use_stone(_target_item, index)
+		if notices.is_empty():
+			return
+		GameAudio.play_effect("level")
+		changed.emit("used " + Catalog.title(_target_item))
+		_view = View.BAG
+		_refresh(_target_item, "  ".join(notices))
+		return
 	if not GameState.use_medicine(_target_item, index):
 		return
 	var title := Catalog.title(_target_item)

@@ -1,46 +1,78 @@
 extends RefCounted
-## Procedural grass clumps share pixels between the ground and depth passes.
+## Procedural grass tufts share pixels between the ground and depth passes.
+## Bright tips over dark roots keep each row readable, so a patch looks like
+## standing grass instead of a trimmed hedge.
 
 const SIZE := Vector2i(17, 19)
-const LEAF_COLORS := [
-	Color("224e36"), Color("2d6440"), Color("39774a"), Color("4e894b"), Color("619958"),
+const ROOT := Color("1d5638")
+const OUTLINE := Color("1f5f3a")
+const SHADE := Color("3a8a48")
+const BODY := Color("58ab4e")
+const LIGHT := Color("8fd062")
+const VARIANTS := 6
+# Root x, tip x, height and base width of each leaf, drawn back to front.
+const LEAVES := [
+	[8, 8, 18, 5], [5, 2, 15, 5], [11, 14, 15, 5], [3, 1, 15, 4], [13, 15, 15, 4],
+	[6, 5, 12, 4], [10, 11, 12, 4], [8, 8, 9, 4],
 ]
-const VARIANTS := 14
+# The front row stays rooted on the tile edge, in front of anyone standing there.
+const ROWS := [-3, 13]
+# Same order as the overworld's tall-grass mask bits.
+const NEIGHBORS := [
+	Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0),
+	Vector2i(1, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(-1, -1),
+]
 
 var _images: Array[Image] = []
 var _textures: Array[Texture2D] = []
 var _patches: Dictionary[Vector2i, Array] = {}
 
 
-func bake(chunk: Image, at: Vector2i, tile: Vector2i, neighbors: int, seed: int) -> void:
+func bake(chunk: Image, at: Vector2i, tile: Vector2i, tallgrass_mask: Callable) -> void:
 	if _images.is_empty():
 		_build_clusters()
-	var random := RandomNumberGenerator.new()
-	random.seed = seed
-	var clumps: Array[Dictionary] = []
-	var north := (neighbors & 1) != 0
-	var east := (neighbors & 2) != 0
-	var south := (neighbors & 4) != 0
-	var west := (neighbors & 8) != 0
+	var neighbors: int = tallgrass_mask.call(tile.x, tile.y)
 	_paint_understory(chunk, at, neighbors, tile * 32)
-	for row: int in range(4):
-		for column: int in range(3):
-			var x := clampi(column * 7 + random.randi_range(-2, 3), 0 if west else 1,
-				15 if east else 14)
-			var y := clampi(row * 5 + random.randi_range(-2, 2), 0 if north else 2, 13)
-			if row == 3 and (south or column == 1):
-				y = 13
+	# Compose with the surrounding tiles' tufts so blades cross tile borders
+	# without a seam, whichever ground chunk each tile was baked into.
+	var clumps: Array = _clumps_for(tile, tallgrass_mask).duplicate()
+	for index: int in NEIGHBORS.size():
+		if (neighbors & (1 << index)) != 0:
+			clumps.append_array(_clumps_for(tile + NEIGHBORS[index], tallgrass_mask))
+	clumps.sort_custom(_is_farther)
+	var patch := chunk.get_region(Rect2i(at, Vector2i(32, 32)))
+	for clump: Dictionary in clumps:
+		var rect: Rect2 = clump["rect"]
+		patch.blend_rect(_images[clump["variant"]], Rect2i(Vector2i.ZERO, SIZE), Vector2i(rect.position) - tile * 32)
+	chunk.blit_rect(patch, Rect2i(0, 0, 32, 32), at)
+
+
+func _clumps_for(tile: Vector2i, tallgrass_mask: Callable) -> Array:
+	if _patches.has(tile):
+		return _patches[tile]
+	var neighbors: int = tallgrass_mask.call(tile.x, tile.y)
+	var random := RandomNumberGenerator.new()
+	random.seed = hash(tile)
+	var clumps: Array[Dictionary] = []
+	for row: int in ROWS.size():
+		# Alternate rows sit half a tuft across, so blades fill the gaps behind.
+		var stagger := -8 if row % 2 == 0 else 0
+		for column: int in range(3 if row % 2 == 0 else 2):
+			var x := stagger + column * 16 + random.randi_range(-1, 1)
+			var y: int = ROWS[row] + (random.randi_range(-1, 1) if row == 0 else 0)
+			x = clampi(x, -8 if (neighbors & 8) != 0 else 0, 23 if (neighbors & 2) != 0 else 15)
+			y = clampi(y, -9 if (neighbors & 1) != 0 else 0, 13)
 			var variant := random.randi_range(0, VARIANTS - 1)
 			var rect := Rect2(Vector2(tile * 32 + Vector2i(x, y)), Vector2(SIZE))
-			clumps.append({"y": rect.end.y - 1.0, "tex": _textures[variant],
+			clumps.append({"y": rect.end.y - 1.0, "tex": _textures[variant], "variant": variant,
 				"rect": rect, "grass": true, "occluder": false, "depth_priority": 3})
-	clumps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["y"]) < float(b["y"]))
-	for clump: Dictionary in clumps:
-		var index := _textures.find(clump["tex"])
-		var rect: Rect2 = clump["rect"]
-		var local := Vector2i(rect.position) - tile * 32
-		chunk.blend_rect(_images[index], Rect2i(Vector2i.ZERO, SIZE), at + local)
+	clumps.sort_custom(_is_farther)
 	_patches[tile] = clumps
+	return clumps
+
+
+static func _is_farther(a: Dictionary, b: Dictionary) -> bool:
+	return float(a["y"]) < float(b["y"])
 
 
 func append_foreground(drawables: Array[Dictionary], feet: Vector2, rustle_until: int, tick: int) -> void:
@@ -75,17 +107,16 @@ func draw_rustle(canvas: Node2D, rect: Rect2, sway: float) -> void:
 	if sway == 0.0:
 		return
 	var tip := rect.position + Vector2(7.0 + sway * 2.0, -1.0)
-	canvas.draw_line(tip, tip + Vector2(sway, 3.0), Color("82a65c"), 1.0)
-	canvas.draw_rect(Rect2(tip + Vector2(-sway * 3.0, 4.0), Vector2(2, 1)), Color("619958"))
+	canvas.draw_line(tip, tip + Vector2(sway, 3.0), Color("d6f29a"), 1.0)
+	canvas.draw_rect(Rect2(tip + Vector2(-sway * 3.0, 4.0), Vector2(2, 1)), Color("86c85e"))
 
 
 func _paint_understory(chunk: Image, at: Vector2i, neighbors: int, origin: Vector2i) -> void:
-	var green := Color("2c5e3d")
 	for y: int in range(32):
 		for x: int in range(32):
 			var edge := 12
 			if (neighbors & 1) == 0:
-				edge = mini(edge, y)
+				edge = mini(edge, y - 4)
 			if (neighbors & 2) == 0:
 				edge = mini(edge, 31 - x)
 			if (neighbors & 4) == 0:
@@ -93,24 +124,19 @@ func _paint_understory(chunk: Image, at: Vector2i, neighbors: int, origin: Vecto
 			if (neighbors & 8) == 0:
 				edge = mini(edge, x)
 			if (neighbors & 16) == 0:
-				edge = mini(edge, 31 - x + y)
+				edge = mini(edge, 27 - x + y)
 			if (neighbors & 32) == 0:
 				edge = mini(edge, 62 - x - y)
 			if (neighbors & 64) == 0:
 				edge = mini(edge, x + 31 - y)
 			if (neighbors & 128) == 0:
-				edge = mini(edge, x + y)
-			var world_x := x + origin.x
-			var world_y := y + origin.y
-			var blade_x := world_x + floori(world_y / 4.0)
-			var blade_y := floori(world_y / 3.0)
-			var grain := posmod(blade_x * 13 + blade_y * 9 + blade_x * blade_y * 7, 13)
-			var ripple := sin(world_x * 0.42) + sin(world_y * 0.31)
-			var strength := smoothstep(0.0, 9.0 + ripple * 2.0, float(edge))
-			if strength > 0.0:
-				var base := chunk.get_pixel(at.x + x, at.y + y)
-				var shade := green.lightened(grain * 0.012)
-				chunk.set_pixel(at.x + x, at.y + y, base.lerp(shade, strength * 0.96))
+				edge = mini(edge, x + y - 4)
+			var world := origin + Vector2i(x, y)
+			# Ragged two-tone shade under the blades, with no soft halo.
+			var ragged := posmod(world.x * 7 + world.y * 13 + (world.x / 3) * 5, 4)
+			if edge > 1 + ragged:
+				var deep := posmod(world.x + (world.y / 2) * 3, 5) < 2
+				chunk.set_pixel(at.x + x, at.y + y, ROOT if deep else OUTLINE)
 
 
 func _build_clusters() -> void:
@@ -118,22 +144,33 @@ func _build_clusters() -> void:
 		var image := Image.create_empty(SIZE.x, SIZE.y, false, Image.FORMAT_RGBA8)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 8753 + variant * 37
-		image.fill_rect(Rect2i(2, 16, 13, 2), Color("234e37"))
-		image.fill_rect(Rect2i(4, 18, 9, 1), Color("234e37bf"))
-		for leaf: int in range(10):
-			var root := 4 + leaf + rng.randi_range(-2, 1)
-			var reach := (leaf - 4) + rng.randi_range(-3, 3)
-			var height := rng.randi_range(8, 15)
-			var color: Color = LEAF_COLORS[rng.randi_range(1, LEAF_COLORS.size() - 1)]
-			for offset: int in range(height):
-				var progress := float(offset) / float(height - 1)
-				var tip := clampi(root + roundi(float(reach) * progress * progress), 1, SIZE.x - 2)
-				var row := SIZE.y - 2 - offset
-				var green := color.lerp(LEAF_COLORS[0], 0.62 * (1.0 - progress))
-				image.set_pixel(tip, row, green)
-				if offset < height - 2:
-					image.set_pixel(tip - 1, row, green.darkened(0.16))
-				if offset < height - 4:
-					image.set_pixel(tip + 1, row, green.lightened(0.09))
+		# A solid base hides an actor's feet between the leaves.
+		image.fill_rect(Rect2i(2, 9, 13, 4), ROOT)
+		image.fill_rect(Rect2i(0, 11, 17, 7), ROOT)
+		image.fill_rect(Rect2i(5, 18, 7, 1), Color(ROOT, 0.7))
+		for leaf: Array in LEAVES:
+			_paint_leaf(image, int(leaf[0]), int(leaf[1]) + rng.randi_range(-1, 1),
+				int(leaf[2]) + rng.randi_range(-2, 0), int(leaf[3]))
 		_images.append(image)
 		_textures.append(ImageTexture.create_from_image(image))
+
+
+func _paint_leaf(image: Image, root: int, tip: int, height: int, base_width: int) -> void:
+	for offset: int in range(height):
+		var progress := float(offset) / float(height - 1)
+		var center := root + roundi(float(tip - root) * progress * progress)
+		var width := maxi(1, roundi(lerpf(base_width, 0.6, progress * progress)))
+		var left := center - floori(width / 2.0)
+		var y := SIZE.y - 2 - offset
+		# Lit from the upper left, with a dark rim between leaves.
+		for x: int in range(left - 1, left + width + 1):
+			if x < 0 or x >= SIZE.x:
+				continue
+			var color := OUTLINE
+			if x >= left and x < left + width:
+				color = LIGHT if x == left and progress > 0.3 else BODY if x < left + width - 1 or width == 1 else SHADE
+				if progress < 0.22:
+					color = SHADE
+				elif progress > 0.8:
+					color = LIGHT
+			image.set_pixel(x, y, color)

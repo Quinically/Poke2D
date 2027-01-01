@@ -172,8 +172,8 @@ func _test_ui() -> void:
 	# Esc closes (parent relies on tree_exited to autosave/return to pause).
 	var member_present := journal.is_inside_tree()
 	_expect(member_present, "journal still open before Esc")
-	await _key(journal, KEY_ESCAPE)
-	await process_frame
+	# Check before the next frame: the instance may be freed by then.
+	_key(journal, KEY_ESCAPE)
 	_expect(journal.is_queued_for_deletion(), "Esc queue_free()s the journal")
 	await process_frame
 	_expect(not is_instance_valid(journal) or not journal.is_inside_tree(), "journal leaves the tree on close")

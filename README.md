@@ -46,9 +46,16 @@ Music follows the scene — field music in the overworld and lab, battle music i
 ## Beyond the Grove Badge
 
 - Head south through Route 1 into **Willowmere**. Rest at the waystation. Read the noticeboard outside, face the teal flags at Reedbank, the Lookout and Boardwalk Bend and press E at each. Return to the board for a Great Ball and the permanent lookout tram. No battles are required for this survey.
-- Follow the next sighting to a gold flag and file your observation for a Potion. Sightings rotate between Wingull, Wooloo and Chewtle. Look for a cache near the lookout.
+- Follow the next sighting to a gold flag and file your observation for a Potion. Sightings rotate between Wingull, Wooloo and Chewtle. At the gold flag you can watch quietly, or approach for one guaranteed encounter and log it afterwards. Look for a cache near the lookout.
+- Every third filed sighting leads to a **rare gathering**. Choose one of two groups to follow for the next five Willowmere encounters. The starters you did not pick come first, and shiny odds are 1 in 100 for that group.
 - Beat Scout Iona to open the crossing to **Tidewatch Heights**. Earn marks from Ranger Orrin and Keeper Ada in either order. Defeat Leader Maris at the summit for the **Tide Badge**, ₽1400 and a lift back to Route 1.
 - Open the field menu with Esc to check your objective or claim Field Journal prizes. Its five goals count registered species, including stored partners and evolutions.
+
+## Summit Cup
+
+With the Tide Badge, press E at the board beside Leader Maris. Draft three of six level 50 rentals and win three battles in a row. You see each rival's plan before the battle, and after a win you can trade one rental for one of theirs. Rentals heal between rounds.
+
+Your own team, bag and money are not used, and the cup gives no XP. There is no Bag or Dynamax. Winning earns a pennant and an evolution stone: Dawn first, then Water and Leaf in turn. The first win also pays ₽3000. Closing the game during a run ends the run and nothing else.
 
 ## Dynamax
 
@@ -73,7 +80,7 @@ The first healthy partner follows you on safe ground and opens your next battle.
 
 Level-up moves fill empty slots automatically after battle (up to four). In Party & PC → **Learn moves** you can also recall any move your line learns at or below your level; with four moves equipped, pick one to replace.
 
-Evolution runs when a battle settles, following the level thresholds in `state/game_state.gd` — e.g. starters evolve at 16 and 35, Wurmple at 7 then 10, Ralts at 20 then 30 — chaining multiple stages from one XP award if needed. Stone evolutions stop (Lotad reaches Lombre, Seedot reaches Nuzleaf). The evolved Pokémon keeps its moves, nature, EVs and shiny status, with its ability mapped to the matching slot.
+Evolution runs when a battle settles, following the level thresholds in `state/game_state.gd` — e.g. starters evolve at 16 and 35, Wurmple at 7 then 10, Ralts at 20 then 30 — chaining multiple stages from one XP award if needed. Three species use stones instead. Open **Bag**, select the stone and choose who evolves: Water Stone for Lombre → Ludicolo, Leaf Stone for Nuzleaf → Shiftry, Dawn Stone for Kirlia → Gallade (before it reaches level 30). The Mart sells Water and Leaf Stones for ₽3000. The evolved Pokémon keeps its moves, nature, EVs and shiny status, with its ability mapped to the matching slot.
 
 ## Catching and the Bag
 
@@ -84,7 +91,7 @@ The wild battle Bag hides catch percentages. Watch for the ball to shake and wai
 - Potions restore 20 HP, Super Potions restore 60 and Revives restore half of a fainted partner's maximum HP. Using medicine in battle costs a turn. Use the field Bag to revive anyone who fainted before the battle began.
 - Ripe Berries sell for ₽150 each. Bushes regrow after three completed battles. Fleeing does not count.
 
-This campaign uses Gen 8 level-up lists, with BDSP data for species outside Sword and Shield. It has its own XP pacing, trainer teams, shiny odds and encounter levels. Some evolved forms appear in the wild below their normal evolution levels. Wurmple follows the Silcoon branch. Stone and alternate evolutions are not implemented.
+This campaign uses Gen 8 level-up lists, with BDSP data for species outside Sword and Shield. It has its own XP pacing, trainer teams, shiny odds and encounter levels. Some evolved forms appear in the wild below their normal evolution levels. Wurmple follows the Silcoon branch. Pokémon have no gender here, so any Kirlia can use a Dawn Stone. Other alternate evolutions are not implemented.
 
 ## Display and recovery
 
@@ -104,7 +111,7 @@ Wild encounters roll a 1 in 400 shiny chance. A shiny shows a ★ in your party 
 
 - `npm test` runs the Node suites, Godot import and startup, state and move tests, movement and story checks, real battle integrations, a full input-driven playthrough, a fresh-process reload, berry regrowth, regional encounters, the survey, both gym battles and recovery checks.
 - `npm run test:journey -- --render` checks music, effects and mute settings with a dummy audio driver, runs the journey in a window and prints the directory containing screenshots.
-- `node tools/verify.mjs --gym` tests gym access, the Band, both badges and a rematch using an isolated pre-trained team.
+- `node tools/verify.mjs --gym` tests gym access, the Band, both badges, the Summit Cup and a rematch using an isolated pre-trained team.
 - `npm run cache-progression` rebuilds the level-up data from the installed Showdown dependency.
 
 The verification runner uses a temporary Linux data directory and its own local server port. It leaves your normal save untouched.

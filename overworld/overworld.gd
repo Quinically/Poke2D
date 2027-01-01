@@ -121,6 +121,10 @@ func _ready() -> void:
 	_latch_menu_input()
 	_open_log()
 	_olog("overworld start, spawn=%s" % str(player_tile))
+	if not GameState.cup.is_empty():
+		# Prizes and streaks reach the save before the result is shown.
+		_autosave("Summit Cup")
+		Frontier.SummitCup.open(self)
 
 	if OS.get_cmdline_user_args().has("--walk-test"):
 		walk_test_running = true
@@ -904,20 +908,29 @@ func _offer_lia_battle() -> void:
 	})
 
 
-func _offer_battle(data: Dictionary, wild := false) -> void:
+## `options` also carries `accepted` and `declined` callables for prompts where
+## each answer has its own outcome.
+func _offer_battle(data: Dictionary, wild := false, options := {}) -> void:
 	if offer_open:
 		return
 	offer_open = true
 	var prompt := preload("res://overworld/battle_offer.gd").new()
 	add_child(prompt)
-	prompt.present(self, data, wild)
+	prompt.present(self, data, wild, options)
 	var accepted: bool = await prompt.decided
+	var cancelled: bool = prompt.cancelled
 	prompt.queue_free()
 	offer_open = false
 	_latch_menu_input()
 	if not accepted:
 		encounter_pending = false
 		grace_steps = 4
+		if options.has("declined") and not cancelled:
+			options["declined"].call()
+		return
+	if options.has("accepted"):
+		options["accepted"].call()
+	if options.get("no_battle", false):
 		return
 	if wild:
 		GameState.pending_wild = data

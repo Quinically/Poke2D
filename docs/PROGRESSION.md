@@ -14,23 +14,12 @@ The first optional route is playable in Willowmere. A player can arrive with a b
 
 1. **Make a collection plan.** Open the Field Journal. Twelve habitat entries point to the grass where a missing species can be found. Five goals pay out once. Registration includes stored partners and evolutions, so an older save can claim qualifying rewards. The goals track species ownership. They do not require a specific capture location. [Journal](../overworld/field_journal.gd)
 2. **Change the route.** After the Grove Badge, head south of Route 1 to the Willowmere Waystation. Inspect the three teal posts in any order, then file the report at the noticeboard. Collect one Great Ball and ride the tram to the lookout cache. Try it before challenging Iona. Each site is reachable without a battle. [Survey](../overworld/survey.gd)
-3. **Return for a sighting.** The noticeboard rotates through Wingull, Wooloo and Chewtle. Visit the gold post and report back for one Potion. Only a filed report advances the rotation. A sighting counts as an observation. It doesn't automatically register a catch. [Survey tests](../tests/survey_test.gd)
+3. **Return for a sighting.** The noticeboard rotates through Wingull, Wooloo and Chewtle. At the gold post, watch for free or approach for one guaranteed encounter at a level you see first. Any result still lets you log the sighting and collect one Potion. Every third report offers a choice of two rare gatherings that last five encounters. They count encounters, so leaving the game never wastes one. [Survey tests](../tests/survey_test.gd)
 4. **Plan the climb.** Beat Iona to cross to Tidewatch Heights. Choose whether to challenge Orrin or Ada first. Both marks grant access to Maris. The second badge opens a lift between the summit and Route 1. [Trail and opponents](../overworld/frontier.gd)
+5. **Win a cup with borrowed partners.** After the Tide Badge, draft three rentals at the summit, read each rival's plan and trade after a win. The campaign party, bag and XP stay out of it. [Summit Cup](../overworld/summit_cup.gd)
 
 ## Next experiments, in playtest order
-
-### Give a sighting two outcomes
-
-The current rotation changes where you go, but each visit asks for the same action. Let players observe for free or approach for a guaranteed encounter with the featured species. Show its level first. Let players who flee, lose or decline return and observe. A player with few supplies has a reason to explore, and a collector can use the same trip to find a missing partner. Keep one payout per report.
 
 ### Make a familiar place change
 
 After the first survey, let a keeper in the lab show a model of Willowmere's waterways. Direct water through three channels to grow a row of stepping stones. The real marsh then gains a short path to a hidden reed bed. Change the puzzle after the Tide Badge and let the Journal remember each solution. Test whether returning players notice the new path and can explain what they did to open it.
-
-### Offer a short tactical challenge after Maris
-
-At the summit, let players draft three temporary partners from six, preview the first rival's tactic, then swap one partner after each win. Three victories earn a pennant in the lab. Save a personal best and leave the campaign party, inventory and XP untouched. A loss should prompt a different draft on the next attempt. If the same team always wins, improve the opposing tactics before extending the streak.
-
-### Let the player trigger a rare field event
-
-After three different sightings, give the player a choice between two temporary gathering spots. Mark the chosen habitat on the map for the next five encounters. Archive a habitat sketch for observing two distinct behaviors there. Count encounters instead of using a real-time deadline so leaving the game never wastes the reward.

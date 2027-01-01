@@ -1,9 +1,10 @@
 extends RefCounted
 ## Shared display and rules for field and battle items.
 
-const SHOP_ITEMS: Array[String] = ["potion", "poke", "super_potion", "revive", "great", "ultra", "master"]
+const SHOP_ITEMS: Array[String] = ["potion", "poke", "super_potion", "revive", "great", "ultra", "master", "water_stone", "leaf_stone"]
+const STONES: Array[String] = ["water_stone", "leaf_stone", "dawn_stone"]
 const BALLS: Array[String] = ["poke", "great", "ultra", "master"]
-const INVENTORY_ITEMS: Array[String] = ["potion", "super_potion", "revive", "poke", "great", "ultra", "master", "berry"]
+const INVENTORY_ITEMS: Array[String] = ["potion", "super_potion", "revive", "poke", "great", "ultra", "master", "berry", "water_stone", "leaf_stone", "dawn_stone"]
 const MEDICINE_HP := {"potion": 20, "super_potion": 60}
 const ITEMS := {
 	"potion": {
@@ -26,6 +27,15 @@ const ITEMS := {
 	},
 	"master": {
 		"title": "Master Ball", "price": 99999, "description": "Always catches the wild Pokémon it hits.",
+	},
+	"water_stone": {
+		"title": "Water Stone", "price": 3000, "description": "A clear blue stone. Evolves Lombre into Ludicolo.",
+	},
+	"leaf_stone": {
+		"title": "Leaf Stone", "price": 3000, "description": "A stone with a leaf inside. Evolves Nuzleaf into Shiftry.",
+	},
+	"dawn_stone": {
+		"title": "Dawn Stone", "price": 0, "sale_price": 1500, "description": "It sparkles like an eye. Evolves Kirlia into Gallade. A Summit Cup prize.",
 	},
 	"berry": {
 		"title": "Ripe Berry", "price": 0, "sale_price": 150, "description": "A berry picked from an Aurea Town bush. Sell it at the Mart.",
@@ -65,6 +75,24 @@ const REVIVE_PIXELS: Array[String] = [
 	"......oddo......",
 	".......oo.......",
 	"................",
+	"................",
+]
+const STONE_PIXELS: Array[String] = [
+	"................",
+	"................",
+	"......oooo......",
+	"....oohhwwoo....",
+	"...ohhwwsssdo...",
+	"..ohhwwbsssddo..",
+	"..ohwwsbbssddo..",
+	".ohwwssbhbsssdo.",
+	".owwsssbhbssddo.",
+	".owwssbbhbsdddo.",
+	"..owssbbbssddo..",
+	"..odsssbssdddo..",
+	"...oddsssdddo...",
+	"....oodddooo....",
+	"......ooo.......",
 	"................",
 ]
 const BERRY_PIXELS: Array[String] = [
@@ -109,6 +137,10 @@ static func is_medicine(item_id: String) -> bool:
 	return MEDICINE_HP.has(item_id) or item_id == "revive"
 
 
+static func is_stone(item_id: String) -> bool:
+	return STONES.has(item_id)
+
+
 static func healed_hp(item_id: String, hp: int, max_hp: int) -> int:
 	if max_hp <= 0 or hp < 0 or hp >= max_hp:
 		return hp
@@ -130,6 +162,12 @@ static func icon(item_id: String) -> Texture2D:
 			texture = _pixel_icon(BOTTLE_PIXELS, "fdfff3", "a7f8e8", "32b4b2", "65ced1", "266f88")
 		"revive":
 			texture = _pixel_icon(REVIVE_PIXELS, "ffffda", "fff397", "fbc644", "ffc465", "bd712f")
+		"water_stone":
+			texture = _pixel_icon(STONE_PIXELS, "eafcff", "9ddcf5", "4b9fe0", "d9f6ff", "2a5fae")
+		"leaf_stone":
+			texture = _pixel_icon(STONE_PIXELS, "f6ffdf", "c5e58e", "78b856", "f2c955", "3f7a45")
+		"dawn_stone":
+			texture = _pixel_icon(STONE_PIXELS, "ffffff", "c8f3e4", "74cdb9", "ffe58a", "3d8a86")
 		"berry":
 			texture = _pixel_icon(BERRY_PIXELS, "ffd6c6", "ffa791", "dc5a60", "386a51", "a33659", true)
 		_:

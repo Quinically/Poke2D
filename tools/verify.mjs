@@ -15,7 +15,7 @@ const gymOnly = process.argv.includes('--gym');
 
 async function run(command, args, marker, checkEnv = env) {
   console.log('Checking', args.join(' '));
-  const child = spawn(command, args, {env: checkEnv, timeout: 180_000});
+  const child = spawn(command, args, {env: checkEnv, timeout: rendered ? 600_000 : 180_000});
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', data => {
     output += data;
@@ -77,6 +77,7 @@ try {
     await isolatedGodot('gym_test', 'GYM PASS');
     await isolatedGodot('gym_battle', 'GYM BATTLE PASS');
     await isolatedGodot('summit_battle', 'SUMMIT PASS');
+    await isolatedGodot('cup_test', 'CUP PASS');
   }
   await new Promise(resolve => server.close(resolve));
   if (!gymOnly) await godot(['--script', 'res://tests/recovery.gd', '--', '--test-battle'], 'RECOVERY PASS');

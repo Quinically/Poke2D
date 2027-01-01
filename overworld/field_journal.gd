@@ -158,6 +158,9 @@ func _evolved_species() -> Array:
 		var evo: Variant = _gs.SPECIES_DATA[base].get("evo")
 		if evo is Array and evo.size() == 2 and not out.has(String(evo[0])):
 			out.append(String(evo[0]))
+		for species: String in _gs.SPECIES_DATA[base].get("stones", {}).values():
+			if not out.has(species):
+				out.append(species)
 	return out
 
 

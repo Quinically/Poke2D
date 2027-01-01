@@ -12,6 +12,7 @@ var _state: Variant
 var _frontier: Script
 var _survey: Script
 var _failures := 0
+var _approach_next := false
 
 
 func _initialize() -> void:
@@ -89,18 +90,59 @@ func _run() -> void:
 			"The next sighting can be observed at site %d" % site)
 		_check(_walk_and_interact(BOARD_APPROACH, _survey.BOARD).contains("received a Potion"),
 			"The next sighting can be filed from site %d" % site)
-	_check(_walk_and_interact(BOARD_APPROACH, _survey.BOARD).contains("Wingull")
-		and _state.potions == potions_before + 3, "The three sightings rotate back to Wingull")
+	_check(_state.potions == potions_before + 3 and int(_state.harvests[_survey.GATHERING_LEFT_KEY]) == 5,
+		"Every third report opens a rare gathering")
+	_check(_walk_and_interact(BOARD_APPROACH, _survey.BOARD).contains("Wingull"), "The three sightings rotate back to Wingull")
 
 	_check(_state.total_caught == catches_before and _state.battles_completed == 0
 		and _state.pending_trainer.is_empty() and _state.pending_wild.is_empty(),
 		"The survey and sightings work without battles or catches")
+	_test_gathering()
+	await _test_approach()
 	_check(_path(BOARD_APPROACH, Vector2i(33, _frontier.HEIGHTS_ROW + 1)).is_empty(),
 		"The survey shortcut does not open the boardwalk")
 	_test_props()
 	if _failures == 0:
 		print("SURVEY PASS")
 	quit(0 if _failures == 0 else 1)
+
+
+func _test_gathering() -> void:
+	# The player owns Grookey, so the two other partners are on offer.
+	_check(_survey.gathering_options() == ["Scorbunny", "Sobble"], "Gatherings offer the partners you did not choose")
+	_check(_survey._gathering_species() == "Sobble", "The second answer follows the second group")
+	_field.player_tile = Vector2i(12, 47)
+	var found := 0
+	for encounter: int in 5:
+		var wild: Dictionary = _field._roll_wild()
+		if wild["species"] == "Sobble":
+			found += 1
+			_check(wild["moves"].size() > 0 and int(wild["level"]) >= 12, "A gathering encounter is ready to battle")
+	_check(found >= 1 and int(_state.harvests[_survey.GATHERING_LEFT_KEY]) == 0, "A gathering lasts five encounters and always appears")
+	_check(_survey.roll_gathering().is_empty(), "The usual encounters return afterwards")
+	_field.player_tile = BOARD_APPROACH
+	_field.player_pos = _field._tile_to_feet(BOARD_APPROACH)
+
+
+func _test_approach() -> void:
+	_approach_next = true
+	_walk_and_interact(SITE_APPROACHES[0], _survey.SITES[0])
+	_check(_state.pending_wild.get("species") == "Wingull" and _state.harvests.has(_survey.APPROACHED_KEY)
+		and not _state.harvests.has(_survey.SIGHTING_KEY), "Approaching queues the featured Pokémon")
+	_state.pending_wild = {}
+	await scene_changed
+	await _open_field()
+	_check(_walk_and_interact(SITE_APPROACHES[0], _survey.SITES[0]).contains("moved on") and _state.pending_wild.is_empty(),
+		"After approaching, the sighting can still be logged once")
+	_check(_walk_and_interact(BOARD_APPROACH, _survey.BOARD).contains("received a Potion")
+		and not _state.harvests.has(_survey.APPROACHED_KEY), "Filing resets the next sighting")
+
+
+func _prompt() -> Node:
+	for child: Node in _field.get_children():
+		if child.has_signal("decided") and not child.is_queued_for_deletion():
+			return child
+	return null
 
 
 func _open_field() -> void:
@@ -132,7 +174,11 @@ func _walk_and_interact(approach: Vector2i, target: Vector2i) -> String:
 	_field.facing_dir = target - approach
 	_field._interact()
 	var lines := PackedStringArray()
-	while _field.dialogue_open:
+	while _field.dialogue_open or _field.offer_open:
+		if _field.offer_open:
+			_prompt()._finish(_approach_next)
+			_approach_next = false
+			continue
 		lines.append(String(_field.dialogue_label.text))
 		_field._advance_dialogue()
 	return "\n".join(lines)

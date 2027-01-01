@@ -35,6 +35,7 @@ const SIGNS := [ESTUARY_SIGN, CROSSING_SIGN, HEIGHTS_SIGN, SUMMIT_SIGN]
 const LIFT_TILES := [TOWN_LIFT, SUMMIT_LIFT]
 const Portraits := preload("res://overworld/trail_portraits.gd")
 const Survey := preload("res://overworld/survey.gd")
+const SummitCup := preload("res://overworld/summit_cup.gd")
 
 const WILLOWMERE_WILD := [
 	["Wingull", 11, "Keen Eye", ["Water Gun", "Quick Attack", "Supersonic"], 25],
@@ -219,6 +220,7 @@ static func blocks(tile: Vector2i) -> bool:
 	return (
 		tile in SIGNS or tile in LIFT_TILES or TRAINER_TILES.has(tile)
 		or tile == CACHE or WAYSTATION.has_point(tile) or Survey.has_prop(tile)
+		or tile == SummitCup.TILE
 	)
 
 
@@ -235,7 +237,7 @@ static func location(tile: Vector2i) -> String:
 static func objective() -> String:
 	var defeated: Array = GameState.defeated_trainers
 	if SUMMIT_LEADER in defeated:
-		return "Tide Badge earned! Take the summit lift back to Route 1, or explore the Heights and rematch Lia."
+		return "Tide Badge earned! Try the Summit Cup beside Maris, or take the lift back and follow Willowmere's sightings."
 	if GATE_SCOUT not in defeated:
 		return "Follow Route 1 south into Willowmere and challenge Reed Scout Iona by the trail."
 	if RIDGE_RANGER not in defeated and LAKE_KEEPER not in defeated:
@@ -252,6 +254,8 @@ static func interaction_hint(target: Vector2i) -> String:
 		return "E  Rest at the waystation"
 	if target in LIFT_TILES:
 		return "E  Take the summit lift" if SUMMIT_LEADER in GameState.defeated_trainers else "E  Check the summit lift"
+	if target == SummitCup.TILE:
+		return "E  Enter the Summit Cup" if SummitCup.is_open() else "E  Read the Summit Cup board"
 	if target == CACHE:
 		return "E  Check the lookout cache"
 	if TRAINER_TILES.has(target):
@@ -274,6 +278,9 @@ static func interact(field: Variant, target: Vector2i) -> bool:
 		field._rest_at_home(GameState.HEALING_WAYSTATION)
 	elif target in LIFT_TILES:
 		_use_lift(field, target)
+	elif target == SummitCup.TILE:
+		field._confirm()
+		SummitCup.interact(field)
 	elif target == CACHE:
 		_open_cache(field)
 	elif target == ESTUARY_SIGN or (target == ESTUARY_GATE and blocks(target)):
@@ -302,6 +309,10 @@ static func interact(field: Variant, target: Vector2i) -> bool:
 
 
 static func roll_wild(tile: Vector2i) -> Dictionary:
+	if tile.y < HEIGHTS_ROW:
+		var gathering := Survey.roll_gathering()
+		if not gathering.is_empty():
+			return gathering
 	var slots: Array = WILLOWMERE_WILD if tile.y < HEIGHTS_ROW else HEIGHTS_WILD
 	var roll := randi_range(1, 100)
 	for slot: Array in slots:
@@ -318,6 +329,8 @@ static func roll_wild(tile: Vector2i) -> Dictionary:
 static func minimap_color(tile: Vector2i, ch: String, normal: Color) -> Color:
 	if Survey.has_prop(tile):
 		return Survey.minimap_color(tile)
+	if tile == SummitCup.TILE:
+		return SummitCup.minimap_color()
 	if TRAINER_TILES.has(tile):
 		return Color("efa754") if not GameState.defeated_trainers.has(TRAINER_TILES[tile]) else Color("f5e190")
 	if tile in LIFT_TILES:
@@ -390,6 +403,7 @@ static func append_drawables(
 	field: Variant, drawables: Array, area: Rect2, npc_frame: int, npc_bob: float,
 ) -> void:
 	Survey.append_drawables(field, drawables, area)
+	SummitCup.append_drawables(field, drawables, area)
 	for spot: Vector2i in SIGNS:
 		_append_prop(field, drawables, spot, "sign")
 	for spot: Vector2i in LIFT_TILES:
